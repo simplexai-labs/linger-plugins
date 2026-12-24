@@ -4,9 +4,17 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 from urllib.parse import quote
+
+if __package__:
+    from .catalog import ID, VERSION, catalog_bytes
+else:
+    from catalog import ID, VERSION, catalog_bytes
+
+ZIP = re.compile(rf"({ID.pattern})-({VERSION.pattern})\.zip")
 
 
 def gh(*args):
@@ -31,17 +39,42 @@ def hashes(release):
     return {a["name"]: a.get("digest") for a in assets if a["state"] == "uploaded"}
 
 
+def version_number(value):
+    return tuple(map(int, value.split(".")))
+
+
 def check_versions(releases, plugins):
-    # Keep this invariant even if an ID disappeared from the latest catalog.
-    wanted = {p["asset"]: "sha256:" + p["sha256"] for p in plugins}
+    # Delisting does not free a version or move the highest version backwards.
+    wanted = {p["id"]: p for p in plugins}
     for release in releases:
         if release["draft"] or not release["tag_name"].startswith("catalog-"):
             continue
         for filename, digest in hashes(release).items():
-            if filename in wanted and digest != wanted[filename]:
+            match = ZIP.fullmatch(filename)
+            if not match or match[1] not in wanted:
+                continue
+            plugin = wanted[match[1]]
+            previous = version_number(match[2])
+            proposed = version_number(plugin["version"])
+            if proposed < previous:
+                raise ValueError(
+                    f"{plugin['asset']} is older than published {filename}"
+                )
+            if proposed == previous and digest != "sha256:" + plugin["sha256"]:
                 raise ValueError(
                     f"{filename} already released with different bytes. Bump plugin_version."
                 )
+
+
+def snapshot(catalog):
+    assets = {
+        "catalog.json": "sha256:" + hashlib.sha256(catalog_bytes(catalog)).hexdigest()
+    }
+    for plugin in catalog["plugins"]:
+        assets[plugin["asset"]] = "sha256:" + plugin["sha256"]
+        if "icon" in plugin:
+            assets[plugin["icon"]] = "sha256:" + plugin["icon_sha256"]
+    return assets
 
 
 def publish(directory, catalog, releases):
@@ -60,11 +93,7 @@ def publish(directory, catalog, releases):
         print("Skipping a superseded commit")
         return
 
-    expected = {
-        "catalog.json": "sha256:"
-        + hashlib.sha256((directory / "catalog.json").read_bytes()).hexdigest()
-    }
-    expected.update({p["asset"]: "sha256:" + p["sha256"] for p in catalog["plugins"]})
+    expected = snapshot(catalog)
     current = next((r for r in releases if r["tag_name"] == tag), None)
     if current and not current["draft"]:
         if hashes(current) != expected:
@@ -72,6 +101,19 @@ def publish(directory, catalog, releases):
         print("Already published", tag)
         return
 
+    if any(not r["draft"] and not r.get("prerelease") for r in releases):
+        latest = api("releases/latest")
+        # Ignore only the commit-specific tag. Compare all uploaded bytes,
+        # including icons and the catalog's withdrawal and description fields.
+        previous = {**catalog, "release": latest["tag_name"]}
+        if latest["tag_name"].startswith("catalog-") and hashes(latest) == snapshot(
+            previous
+        ):
+            print("Catalog is unchanged")
+            return
+
+    if current and current["target_commitish"] != sha:
+        raise ValueError("Draft targets a different commit")
     if not current:
         gh(
             "release",

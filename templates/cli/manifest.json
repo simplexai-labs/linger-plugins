@@ -1,7 +1,9 @@
 {
   "id": "project-cli",
   "name": "Project CLI",
+  "manifest_version": 1,
   "plugin_version": "1.0.0",
+  "requirements": ["project"],
   "description": "Read project summaries with a local CLI.",
   "authorization": { "origins": ["https://login.example.org"] }
 }

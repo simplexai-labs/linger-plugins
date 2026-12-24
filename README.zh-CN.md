@@ -35,15 +35,17 @@
 | --- | --- | --- |
 | 接入编程 Agent | [运行时](templates/runtime/) | 指向已安装的 ACP 程序，声明必要的配置项 |
 | 连接工具服务 | [MCP](templates/mcp/) | 将示例 HTTPS 地址换成实际的 MCP 服务地址 |
-| 让 Agent 使用命令行工具 | [CLI + 技能](templates/cli/) | 写清命令用法，声明服务商的登录来源 |
+| 让 Agent 使用命令行工具 | [CLI + 技能](templates/cli/) | 用 `requirements` 声明所需 CLI，写清命令用法与登录来源 |
 | 教 Agent 一套工作方法 | [技能](templates/skill/) | 编辑 SKILL.md 中的操作说明 |
-| 绑定外部私聊 | [频道](templates/channel/) | 在随包提供的程序中实现配对、收消息和发消息 |
+| 绑定外部私聊 | [频道](templates/channel/) | 声明支持的系统，在随包提供的程序中实现配对和消息收发 |
 
 模板用于展示插件的文件结构。只有会议纪要技能开箱即用。频道模板在接入实际服务前会拒绝配对和发送。一个插件也可以组合多种能力。
 
+安装前先看 `platforms`、`requirements` 和 `npm_packages`。例如，CLI 模板需要在 PATH 中找到 `project`，频道示例需要在 macOS 或 Linux 上运行 Node.js。桌面端可能通过 pnpm 或 npm 下载锁定版本的依赖。ZIP 摘要只覆盖随包提供的文件。
+
 ## 获取发布包
 
-每次发布会生成一个 `catalog.json` 和每个插件对应的 ZIP。把下面的 `OWNER/REPO` 换成实际的市场仓库。
+目录有变化时，会发布 `catalog.json`、各插件的 ZIP 和可选图标。安装旧版本前先检查 `withdrawn` 撤回列表。把下面的 `OWNER/REPO` 换成实际的市场仓库。
 
 ```text
 https://github.com/OWNER/REPO/releases/latest/download/catalog.json

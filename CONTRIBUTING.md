@@ -39,10 +39,45 @@ An empty market produces `"plugins": []`. Keep generated files out of Git.
   credentials or personal data. Symlinks are rejected. Keep the ZIP under
   16 MiB, up to 64 entries and 8 MiB per entry. The builder uses fixed
   timestamps and stores entries without compression for reproducible bytes.
-- Use the [Computer contract](https://github.com/simplexai-labs/linger/blob/fa48c796b13234062bc283fc289addee113769e8/apps/computer/local-daemon/README.md#local-plugins)
+- Use the [Computer contract](https://github.com/simplexai-labs/linger/blob/4e2fa2d56cb837f695c879f16c7b5c58ddfebc11/apps/computer/local-daemon/README.md#local-plugins)
   for environment settings, npm packages, HTTP and stdio connectors. CLI
-  workflows use skills. The CLI owns its login. See the [channel contract](https://github.com/simplexai-labs/linger/blob/fa48c796b13234062bc283fc289addee113769e8/examples/plugins/README.md)
+  workflows use skills. The CLI owns its login. See the [channel contract](https://github.com/simplexai-labs/linger/blob/4e2fa2d56cb837f695c879f16c7b5c58ddfebc11/examples/plugins/README.md)
   for pairing and delivery. Never declare a package trusted.
+
+## Describe installation requirements
+
+Set `manifest_version` to the integer `1` in each published manifest. This
+selects the Linger protocol. `plugin_version` identifies the package release.
+Keep the highest published version or increase it, even after delisting.
+Reusing a version requires identical ZIP bytes.
+
+- Use `platforms` to list tested systems (`macos`, `linux`, `windows`). An empty
+  or missing list means unspecified. Include `.exe` or `.cmd` in the bundled
+  command name when applicable so Linux CI can validate the file.
+- List other command names in `requirements`, for example `["node"]` for a
+  script with a Node.js shebang. Declare at most 16 distinct commands. The
+  host adds unbundled runtime and stdio commands automatically. A CLI skill
+  still requires a separate CLI installation and login.
+- For a runtime or stdio connector with `npm_package`, pin an exact version
+  such as `@example/tool@1.2.3`. The host reports unbundled packages under
+  `npm_packages`. Installation may need Node.js and pnpm or npm. Test these
+  downloads separately. The ZIP digest excludes downloaded dependencies.
+- Set `docs_url` to the public guide. The host validates optional `icon.svg`
+  or inline `icon_svg`. The publisher uploads the validated icon separately.
+
+## Withdraw a version
+
+Remove the affected plugin or publish a fixed higher version in the same change.
+Add a record to the `withdrawn` array in `marketplace.json` and keep previous
+records for users of older releases.
+
+```json
+{"id": "example", "versions": ["1.0.0"], "reason": "Incorrect file selection"}
+```
+
+Each ID and version pair must be unique and absent from the active catalog.
+A withdrawal records a warning. Existing installations and old releases stay
+intact.
 
 ## Review and release
 
@@ -58,10 +93,18 @@ The workflow uses the current repository, including on a fork. The publishing
 job needs write access to repository contents. No personal token is needed.
 
 The catalog uses `schema_version: 1`. The release tag is `catalog-<commit SHA>`.
-Each record includes the ID, name, version, description, capabilities, ZIP
-filename and SHA-256. Capabilities are inferred from the package. A CLI skill
-appears as `skill`. The source repository identifies the publisher. A market
-name alone conveys no trust.
+After Desktop imports the ZIP, Computer discovery supplies the ID, name,
+versions, description, requirements, platforms, docs link and capabilities
+(`channel`, `runtime`, `connector`, `skill`). MCP maps to `connector`. CLI skills
+stay `skill`. The `runs_local_code` flag describes declared commands, scripted
+skills and CLI authorization. Review skill instructions as well. The publisher
+adds `asset`, `size` in bytes, `sha256` and optional `icon` and `icon_sha256`.
+Use the source repository to identify the publisher.
+
+The workflow skips publication when the latest snapshot matches apart from
+the commit tag. It checks the default branch head again before publishing.
+Enable **Immutable releases** in your fork to protect future tags and assets.
+The official repository has this setting enabled.
 
 Uploads go to a draft. The workflow compares the complete uploaded asset set
 and digests before publishing. If a run fails, check the Actions log and the

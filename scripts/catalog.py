@@ -86,9 +86,8 @@ def package(folder, output):
         raise ValueError(f"{folder}: directory must match the plugin ID")
     if not VERSION.fullmatch(version):
         raise ValueError(f"{folder}: expected a numeric major.minor.patch version")
-    for channel in manifest.get("channels", []):
-        if f"bin/{channel['command']}" not in files:
-            raise ValueError(f"{folder}: missing channel executable")
+    if "manifest_version" not in manifest:
+        raise ValueError(f"{folder}: declare manifest_version for published packages")
 
     asset = output / f"{plugin_id}-{version}.zip"
     with ZipFile(asset, "w") as archive:
@@ -113,23 +112,53 @@ def package(folder, output):
     if check.returncode:
         raise ValueError(f"{folder}: {check.stderr.strip()}")
 
-    capabilities = {
-        "runtime": manifest.get("runtime") or manifest.get("command"),
-        "mcp": manifest.get("connectors"),
-        "skill": any(
-            p.startswith("skills/") and p.endswith("/SKILL.md") for p in files
-        ),
-        "channel": manifest.get("channels"),
-    }
+    metadata = json.loads(check.stdout)
+    label(metadata, "name")
+    label(metadata, "description")
+    icon = metadata.pop("icon_svg")
+    if icon:
+        image = asset.with_suffix(".svg")
+        image.write_bytes(icon.encode())
+        metadata["icon"] = image.name
+        metadata["icon_sha256"] = hashlib.sha256(image.read_bytes()).hexdigest()
     return {
-        "id": plugin_id,
-        "name": label(manifest, "name"),
-        "version": version,
-        "description": label(manifest, "description"),
-        "capabilities": [key for key, present in capabilities.items() if present],
+        **metadata,
         "asset": asset.name,
+        "size": asset.stat().st_size,
         "sha256": hashlib.sha256(asset.read_bytes()).hexdigest(),
     }
+
+
+def withdrawals(market, plugins):
+    entries = market.get("withdrawn", [])
+    if not isinstance(entries, list):
+        raise TypeError("withdrawn must be an array")
+    active = {(p["id"], p["version"]) for p in plugins}
+    seen = set()
+    for entry in entries:
+        if not isinstance(entry, dict) or set(entry) != {"id", "versions", "reason"}:
+            raise ValueError("Each withdrawal requires id, versions and reason")
+        plugin_id = label(entry, "id")
+        label(entry, "reason")
+        versions = entry["versions"]
+        if (
+            not ID.fullmatch(plugin_id)
+            or not isinstance(versions, list)
+            or not versions
+        ):
+            raise ValueError("Invalid withdrawn plugin ID or empty version list")
+        for version in versions:
+            if not isinstance(version, str) or not VERSION.fullmatch(version):
+                raise ValueError(f"{plugin_id}: invalid withdrawn version")
+            key = (plugin_id, version)
+            if key in active or key in seen:
+                raise ValueError(f"{plugin_id}-{version}: listed or already withdrawn")
+            seen.add(key)
+    return entries
+
+
+def catalog_bytes(catalog):
+    return (json.dumps(catalog, indent=2, ensure_ascii=False) + "\n").encode()
 
 
 def build(root, output, revision):
@@ -146,9 +175,8 @@ def build(root, output, revision):
             package(p, output) for p in sorted(source.iterdir()) if p.name != ".gitkeep"
         ],
     }
-    (output / "catalog.json").write_text(
-        json.dumps(catalog, indent=2, ensure_ascii=False) + "\n"
-    )
+    catalog["withdrawn"] = withdrawals(market, catalog["plugins"])
+    (output / "catalog.json").write_bytes(catalog_bytes(catalog))
     return catalog
 
 

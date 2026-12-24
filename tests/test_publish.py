@@ -1,5 +1,4 @@
 import hashlib
-import json
 import os
 import unittest
 from pathlib import Path
@@ -7,6 +6,7 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from scripts import publish
+from scripts.catalog import catalog_bytes
 
 
 def asset(name, digest):
@@ -19,10 +19,15 @@ class Release(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.out = Path(tmp.name)
-        self.item = {"asset": "notes-1.0.0.zip", "sha256": "abc"}
+        self.item = {
+            "id": "notes",
+            "version": "1.0.0",
+            "asset": "notes-1.0.0.zip",
+            "sha256": "abc",
+        }
         self.catalog = {"release": "catalog-abc", "plugins": [self.item]}
         path = self.out / "catalog.json"
-        path.write_text(json.dumps(self.catalog))
+        path.write_bytes(catalog_bytes(self.catalog))
         self.draft = {
             "tag_name": "catalog-abc",
             "draft": True,
@@ -93,4 +98,80 @@ class Release(unittest.TestCase):
             self.assertRaisesRegex(ValueError, "default branch"),
         ):
             self.release()
+        self.gh.assert_not_called()
+
+    def test_versions_compare_numerically_across_delisting_and_prefixes(self):
+        def record(name, draft=False):
+            return {**self.draft, "draft": draft, "assets": [asset(name, "abc")]}
+
+        history = [
+            record("notes-9.0.0.zip", True),
+            record("notes-extra-8.0.0.zip"),
+            record("notes-1.9.0.zip"),
+            record("catalog.json"),
+        ]
+        newer = {**self.item, "asset": "notes-1.10.0.zip", "version": "1.10.0"}
+        publish.check_versions(history, [newer])
+        with self.assertRaisesRegex(ValueError, "older than"):
+            publish.check_versions(history, [self.item])
+        with self.assertRaisesRegex(ValueError, "older than"):
+            publish.check_versions(
+                [record("notes-1.10.0.zip"), *history],
+                [{**self.item, "asset": "notes-1.9.0.zip", "version": "1.9.0"}],
+            )
+
+    def test_missing_historical_digest_does_not_authorize_replacement(self):
+        self.draft["assets"][1]["digest"] = None
+        with self.assertRaisesRegex(ValueError, "different bytes"):
+            publish.check_versions([{**self.draft, "draft": False}], [self.item])
+
+    def previous(self):
+        tag = "catalog-earlier"
+        data = catalog_bytes({**self.catalog, "release": tag})
+        return {
+            "draft": False,
+            "tag_name": tag,
+            "assets": [
+                asset("catalog.json", hashlib.sha256(data).hexdigest()),
+                asset(self.item["asset"], self.item["sha256"]),
+            ],
+        }
+
+    def test_unchanged_snapshot_checks_latest_not_list_order(self):
+        latest = self.previous()
+        self.api.side_effect = [*self.responses("abc"), latest]
+        self.assertEqual(self.release([{**latest, "assets": []}, latest]), [])
+        self.api.assert_called_with("releases/latest")
+
+    def test_withdrawal_alone_publishes_an_update(self):
+        latest = self.previous()
+        self.catalog["withdrawn"] = [
+            {"id": "old", "versions": ["1.0.0"], "reason": "Broken"}
+        ]
+        data = catalog_bytes(self.catalog)
+        (self.out / "catalog.json").write_bytes(data)
+        self.draft["assets"][0] = asset(
+            "catalog.json", hashlib.sha256(data).hexdigest()
+        )
+        self.api.side_effect = [
+            *self.responses("abc"),
+            latest,
+            {"commit": {"sha": "abc"}},
+        ]
+        self.assertEqual(self.release([latest]), ["create", "upload", "edit"])
+
+    def test_missing_icon_blocks_publication(self):
+        self.item.update(icon="notes-1.0.0.svg", icon_sha256="def")
+        data = catalog_bytes(self.catalog)
+        self.draft["assets"][0] = asset(
+            "catalog.json", hashlib.sha256(data).hexdigest()
+        )
+        (self.out / "catalog.json").write_bytes(data)
+        with self.assertRaisesRegex(ValueError, "Incomplete"):
+            self.release()
+        self.assertIn(str(self.out / self.item["icon"]), self.gh.call_args.args)
+
+    def test_wrong_draft_target_is_not_modified(self):
+        with self.assertRaisesRegex(ValueError, "different commit"):
+            self.release([{**self.draft, "target_commitish": "other"}])
         self.gh.assert_not_called()
