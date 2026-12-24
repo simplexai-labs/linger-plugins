@@ -1,0 +1,14 @@
+{
+  "id": "sample-agent",
+  "name": "Sample Agent",
+  "plugin_version": "1.0.0",
+  "description": "Run an installed ACP agent on this Computer.",
+  "runtime": {
+    "command": "sample-agent",
+    "args": ["acp"],
+    "install_hint": "Install the sample-agent executable on PATH."
+  },
+  "allowed_env": [
+    { "key": "SAMPLE_API_KEY", "label": "API key", "secret": true, "required": true }
+  ]
+}

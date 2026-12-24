@@ -1,0 +1,15 @@
+{
+  "id": "sample-chat",
+  "name": "Sample Chat",
+  "plugin_version": "1.0.0",
+  "description": "Pair a private conversation with a text channel.",
+  "channels": [
+    {
+      "id": "private",
+      "name": "Private chat",
+      "transport": "stdio",
+      "command": "channel.mjs",
+      "capabilities": ["text"]
+    }
+  ]
+}

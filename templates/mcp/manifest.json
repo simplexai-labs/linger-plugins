@@ -1,0 +1,14 @@
+{
+  "id": "project-search",
+  "name": "Project Search",
+  "plugin_version": "1.0.0",
+  "description": "Find projects using a hosted MCP server.",
+  "connectors": [
+    {
+      "id": "search",
+      "name": "Project Search",
+      "transport": "http",
+      "url": "https://mcp.example.org/mcp"
+    }
+  ]
+}
