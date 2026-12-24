@@ -23,13 +23,14 @@ python3 scripts/catalog.py
 - 每个插件根目录提供 `manifest.json`。用 `id` 标识插件并与目录同名，`name` 填显示名称，`description` 用一句话介绍用途，`plugin_version` 使用 `1.2.0` 这样的三段数字版本。
 - ID 最多 32 个字符，使用小写字母、数字、短横线和下划线，首字符限小写字母或数字。修改包内文件时递增版本号。已发布的同名 ZIP 不允许换内容。
 - 仅打包 `manifest.json`、可选的 `icon.svg`、`bin/` 和 `skills/`。开发文档和测试放在这两个目录之外。严禁打包凭据和个人数据，不接受符号链接。ZIP 最大 16 MiB，最多 64 项，单文件最大 8 MiB。打包时固定时间戳并使用无压缩存储，确保相同内容得到相同摘要。
-- 环境变量、npm 依赖、HTTP 和 stdio 连接器请看 [Computer 插件协议](https://github.com/simplexai-labs/linger/blob/4e2fa2d56cb837f695c879f16c7b5c58ddfebc11/apps/computer/local-daemon/README.md#local-plugins)。CLI 通过技能提供操作步骤，登录由 CLI 负责。配对和消息收发请看[频道协议](https://github.com/simplexai-labs/linger/blob/4e2fa2d56cb837f695c879f16c7b5c58ddfebc11/examples/plugins/README.md)。插件不能自行声明可信。
+- 环境变量、npm 依赖、HTTP 和 stdio 连接器请看 [Computer 插件协议](https://github.com/simplexai-labs/linger/blob/ea9a5e8e3cccbb0ff6467567b50d38163574e436/apps/computer/local-daemon/README.md#local-plugins)。CLI 通过技能提供操作步骤，登录由 CLI 负责。配对和消息收发请看[频道协议](https://github.com/simplexai-labs/linger/blob/ea9a5e8e3cccbb0ff6467567b50d38163574e436/examples/plugins/README.md)。插件不能自行声明可信。
 
 ## 声明安装条件
 
 发布时，`manifest_version` 填整数 `1`，表示 Linger 插件协议版本。`plugin_version` 表示插件自身版本。版本号不得低于该 ID 历史发布的最高版本，下架后重新发布也适用。沿用版本号时，ZIP 内容必须逐字节一致。
 
-- 用 `platforms` 列出测过的系统，可选 `macos`、`linux`、`windows`。省略或留空表示未声明。随包提供 Windows 命令时，请写全 `.exe` 或 `.cmd` 后缀，便于 Linux CI 核对文件。
+- 用 `platforms` 列出测过的系统，可选 `macos`、`linux`、`windows`。省略或留空表示未声明。
+- 运行时和 stdio 连接器只填命令名，不能发布本机路径。市场只将 ZIP 内 `bin/` 下的文件视为随包命令。仅支持 Windows 的包可以省略命令名的 `.exe` 或 `.cmd` 后缀，其他包必须与文件名完全匹配。
 - 用 `requirements` 声明额外需要的命令，最多 16 个且不能重复。例如 Node.js 脚本填 `["node"]`。宿主会自动补充未随包提供的运行时和 stdio 命令。CLI 技能仍需单独安装 CLI 并登录。
 - 运行时或 stdio 连接器使用 `npm_package` 时必须锁定版本，例如 `@example/tool@1.2.3`。宿主会在 `npm_packages` 列出未随包提供的依赖。安装时可能需要 Node.js 及 pnpm 或 npm。ZIP 摘要不覆盖额外下载的依赖，请单独测试安装过程。
 - 用 `docs_url` 提供公开文档地址。宿主校验可选的 `icon.svg` 或内联 `icon_svg`，发布时将图标作为独立文件上传。

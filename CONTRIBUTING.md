@@ -39,9 +39,9 @@ An empty market produces `"plugins": []`. Keep generated files out of Git.
   credentials or personal data. Symlinks are rejected. Keep the ZIP under
   16 MiB, up to 64 entries and 8 MiB per entry. The builder uses fixed
   timestamps and stores entries without compression for reproducible bytes.
-- Use the [Computer contract](https://github.com/simplexai-labs/linger/blob/4e2fa2d56cb837f695c879f16c7b5c58ddfebc11/apps/computer/local-daemon/README.md#local-plugins)
+- Use the [Computer contract](https://github.com/simplexai-labs/linger/blob/ea9a5e8e3cccbb0ff6467567b50d38163574e436/apps/computer/local-daemon/README.md#local-plugins)
   for environment settings, npm packages, HTTP and stdio connectors. CLI
-  workflows use skills. The CLI owns its login. See the [channel contract](https://github.com/simplexai-labs/linger/blob/4e2fa2d56cb837f695c879f16c7b5c58ddfebc11/examples/plugins/README.md)
+  workflows use skills. The CLI owns its login. See the [channel contract](https://github.com/simplexai-labs/linger/blob/ea9a5e8e3cccbb0ff6467567b50d38163574e436/examples/plugins/README.md)
   for pairing and delivery. Never declare a package trusted.
 
 ## Describe installation requirements
@@ -52,8 +52,11 @@ Keep the highest published version or increase it, even after delisting.
 Reusing a version requires identical ZIP bytes.
 
 - Use `platforms` to list tested systems (`macos`, `linux`, `windows`). An empty
-  or missing list means unspecified. Include `.exe` or `.cmd` in the bundled
-  command name when applicable so Linux CI can validate the file.
+  or missing list means unspecified.
+- Use a bare command name for runtimes and stdio connectors. Local paths cannot
+  be published. Only files in the ZIP's `bin/` count as bundled commands.
+  Windows-only packages can omit `.exe` or `.cmd` in the command name. Other
+  packages must match the bundled filename exactly.
 - List other command names in `requirements`, for example `["node"]` for a
   script with a Node.js shebang. Declare at most 16 distinct commands. The
   host adds unbundled runtime and stdio commands automatically. A CLI skill

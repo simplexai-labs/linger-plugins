@@ -176,6 +176,30 @@ class Marketplace(unittest.TestCase):
                 manifest.write_text(json.dumps({**data, **fields}))
                 self.catalog()
 
+    def test_public_commands_cannot_publish_local_paths(self):
+        manifest = self.add("runtime") / "manifest.json"
+        data = read_json(manifest)
+        data["runtime"]["command"] = "/opt/example/sample-agent"
+        manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "bare command name"):
+            self.catalog()
+
+    def test_bundled_command_follows_declared_platform(self):
+        folder = self.add("runtime")
+        manifest = folder / "manifest.json"
+        data = read_json(manifest)
+        (folder / "bin").mkdir()
+        (folder / "bin/sample-agent.exe").write_text("test")
+        for platforms, expected in [
+            (["windows"], []),
+            (["linux"], ["sample-agent"]),
+            (["linux", "windows"], ["sample-agent"]),
+        ]:
+            with self.subTest(platforms=platforms):
+                data["platforms"] = platforms
+                manifest.write_text(json.dumps(data))
+                self.assertEqual(self.catalog()["plugins"][0]["requirements"], expected)
+
     def test_pinned_dependencies_are_reported_without_provisioning(self):
         folder = self.add("runtime")
         manifest = folder / "manifest.json"
