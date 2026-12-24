@@ -43,12 +43,15 @@ def payload(folder):
         rel = path.relative_to(folder)
         if path.is_symlink():
             raise ValueError(f"{path}: symbolic links are not allowed")
-        if rel.parts[0] not in (
-            "manifest.json",
-            "icon.svg",
-            "bin",
-            "skills",
-        ):
+        if path.name == ".DS_Store" and path.is_file():
+            continue
+        if rel.parts[0] not in ("manifest.json", "icon.svg", "bin", "skills"):
+            if (
+                len(rel.parts) == 1
+                and path.is_dir()
+                and path.name not in ("docs", "tests")
+            ):
+                raise ValueError(f"{path}: unexpected plugin directory")
             continue
         if any(p.startswith(".") or p == "node_modules" for p in rel.parts):
             raise ValueError(
@@ -129,11 +132,11 @@ def package(folder, output):
     }
 
 
-def withdrawals(market, plugins):
-    entries = market.get("withdrawn", [])
+def withdrawal_keys(catalog):
+    entries = catalog.get("withdrawn", [])
     if not isinstance(entries, list):
         raise TypeError("withdrawn must be an array")
-    active = {(p["id"], p["version"]) for p in plugins}
+    active = {(p["id"], p["version"]) for p in catalog["plugins"]}
     seen = set()
     for entry in entries:
         if not isinstance(entry, dict) or set(entry) != {"id", "versions", "reason"}:
@@ -154,7 +157,7 @@ def withdrawals(market, plugins):
             if key in active or key in seen:
                 raise ValueError(f"{plugin_id}-{version}: listed or already withdrawn")
             seen.add(key)
-    return entries
+    return seen
 
 
 def catalog_bytes(catalog):
@@ -172,10 +175,15 @@ def build(root, output, revision):
         "description": label(market, "description"),
         "release": f"catalog-{revision}",
         "plugins": [
-            package(p, output) for p in sorted(source.iterdir()) if p.name != ".gitkeep"
+            package(p, output)
+            for p in sorted(source.iterdir())
+            if p.name not in (".gitkeep", ".DS_Store")
+            or p.is_symlink()
+            or not p.is_file()
         ],
+        "withdrawn": market.get("withdrawn", []),
     }
-    catalog["withdrawn"] = withdrawals(market, catalog["plugins"])
+    withdrawal_keys(catalog)
     (output / "catalog.json").write_bytes(catalog_bytes(catalog))
     return catalog
 

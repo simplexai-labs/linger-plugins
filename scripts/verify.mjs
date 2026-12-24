@@ -11,6 +11,7 @@ const pluginsDir = await mkdtemp(join(tmpdir(), "market-check-"));
 try {
   const importer = new LocalPluginImporter({
     pluginsDir,
+    catalogOnly: true,
     daemonExecutable: () => computer,
     pickZipFile: async () => resolve(process.argv[2]),
   });

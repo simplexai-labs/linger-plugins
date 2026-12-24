@@ -22,7 +22,7 @@ python3 scripts/catalog.py
 
 - 每个插件根目录提供 `manifest.json`。用 `id` 标识插件并与目录同名，`name` 填显示名称，`description` 用一句话介绍用途，`plugin_version` 使用 `1.2.0` 这样的三段数字版本。
 - ID 最多 32 个字符，使用小写字母、数字、短横线和下划线，首字符限小写字母或数字。修改包内文件时递增版本号。已发布的同名 ZIP 不允许换内容。
-- 仅打包 `manifest.json`、可选的 `icon.svg`、`bin/` 和 `skills/`。开发文档和测试放在这两个目录之外。严禁打包凭据和个人数据，不接受符号链接。ZIP 最大 16 MiB，最多 64 项，单文件最大 8 MiB。打包时固定时间戳并使用无压缩存储，确保相同内容得到相同摘要。
+- 仅打包 `manifest.json`、可选的 `icon.svg`、`bin/` 和 `skills/`。插件根目录只允许额外添加 `docs/` 和 `tests/` 两个目录。构建时忽略普通的 `.DS_Store` 文件，遇到其他目录或符号链接会报错。严禁打包凭据和个人数据。ZIP 最大 16 MiB，最多 64 项，单文件最大 8 MiB。打包时固定时间戳并使用无压缩存储，确保相同内容得到相同摘要。
 - 环境变量、npm 依赖、HTTP 和 stdio 连接器请看 [Computer 插件协议](https://github.com/simplexai-labs/linger/blob/ea9a5e8e3cccbb0ff6467567b50d38163574e436/apps/computer/local-daemon/README.md#local-plugins)。CLI 通过技能提供操作步骤，登录由 CLI 负责。配对和消息收发请看[频道协议](https://github.com/simplexai-labs/linger/blob/ea9a5e8e3cccbb0ff6467567b50d38163574e436/examples/plugins/README.md)。插件不能自行声明可信。
 
 ## 声明安装条件
@@ -43,7 +43,7 @@ python3 scripts/catalog.py
 {"id": "example", "versions": ["1.0.0"], "reason": "文件选择错误"}
 ```
 
-同一插件的同一版本只能撤回一次，且不能仍在当前目录上架。撤回会在目录里记录警告，保留已有安装和历史发布包。
+同一插件的同一版本只能撤回一次，且不能仍在当前目录上架。PR 校验和发布时都会与最近一次正式发布的目录核对。可以修改原因、调整版本分组或发布更高版本，但必须保留所有已撤回的插件和版本组合。读取上次发布的目录失败时，校验会停止。撤回只在目录里记录警告，保留已有安装和历史发布包。
 
 ## 审查与发布
 

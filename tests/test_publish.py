@@ -132,7 +132,7 @@ class Release(unittest.TestCase):
             "draft": False,
             "tag_name": tag,
             "assets": [
-                asset("catalog.json", hashlib.sha256(data).hexdigest()),
+                dict(asset("catalog.json", hashlib.sha256(data).hexdigest()), id=42),
                 asset(self.item["asset"], self.item["sha256"]),
             ],
         }
@@ -156,9 +156,70 @@ class Release(unittest.TestCase):
         self.api.side_effect = [
             *self.responses("abc"),
             latest,
+            {"release": latest["tag_name"], "plugins": []},
             {"commit": {"sha": "abc"}},
         ]
         self.assertEqual(self.release([latest]), ["create", "upload", "edit"])
+
+    def test_missing_withdrawal_blocks_deletion_and_identical_relisting(self):
+        latest = self.previous()
+        previous = {
+            "release": latest["tag_name"],
+            "plugins": [],
+            "withdrawn": [{"id": "notes", "versions": ["1.0.0"], "reason": "Broken"}],
+        }
+        digest = hashlib.sha256(catalog_bytes(previous)).hexdigest()
+        latest["assets"] = [dict(asset("catalog.json", digest), id=42)]
+        for plugins in ([], [self.item]):
+            with self.subTest(plugins=plugins):
+                self.catalog.update(plugins=plugins, withdrawn=[])
+                self.api.side_effect = [*self.responses("abc"), latest, previous]
+                with self.assertRaisesRegex(ValueError, "notes.*1.0.0"):
+                    self.release([latest])
+                self.gh.assert_not_called()
+
+    def test_withdrawal_reasons_and_grouping_can_change(self):
+        latest = self.previous()
+        self.catalog["withdrawn"] = [
+            {"id": "other", "versions": ["1.0.0", "1.1.0"], "reason": "Updated"}
+        ]
+        previous = {
+            "release": latest["tag_name"],
+            "plugins": [],
+            "withdrawn": [
+                {"id": "other", "versions": [v], "reason": "Old"}
+                for v in ["1.1.0", "1.0.0"]
+            ],
+        }
+        self.api.side_effect = [latest, previous]
+        self.assertFalse(publish.check_latest([latest], self.catalog))
+        self.api.assert_called_with(
+            "releases/assets/42", "-H", "Accept: application/octet-stream"
+        )
+        self.catalog["withdrawn"][0]["versions"].remove("1.1.0")
+        self.api.side_effect = [latest, previous]
+        with self.assertRaisesRegex(ValueError, "other.*1.1.0"):
+            publish.check_latest([latest], self.catalog)
+
+    def test_unrelated_latest_release_cannot_reset_history(self):
+        latest = dict(self.previous(), published_at="2026-01-02", assets=[])
+        older = dict(self.previous(), published_at="2026-01-01")
+        self.api.side_effect = [*self.responses("abc"), {"tag_name": "other"}]
+        with self.assertRaisesRegex(ValueError, "missing catalog.json"):
+            self.release([older, latest])
+        self.gh.assert_not_called()
+
+    def test_unreadable_previous_catalog_blocks_publication(self):
+        latest = self.previous()
+        self.catalog["description"] = "changed"
+        self.api.side_effect = [
+            *self.responses("abc"),
+            latest,
+            OSError("download failed"),
+        ]
+        with self.assertRaises(OSError):
+            self.release([latest])
+        self.gh.assert_not_called()
 
     def test_missing_icon_blocks_publication(self):
         self.item.update(icon="notes-1.0.0.svg", icon_sha256="def")
