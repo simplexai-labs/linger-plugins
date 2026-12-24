@@ -1,0 +1,6 @@
+{
+  "id": "meeting-notes",
+  "name": "Meeting Notes",
+  "plugin_version": "1.0.0",
+  "description": "Turn meeting notes into decisions and action items."
+}

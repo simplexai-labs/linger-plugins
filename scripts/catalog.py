@@ -1,0 +1,165 @@
+"""Build deterministic release assets. Only plugins/ can supply packages."""
+
+import hashlib
+import json
+import re
+import shutil
+import subprocess
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from zipfile import ZipFile, ZipInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+MIB = 1024 * 1024
+ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
+VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
+
+
+def read_json(path):
+    def unique(pairs):
+        if len(pairs) != len(dict(pairs)):
+            raise ValueError(f"{path}: duplicate JSON key")
+        return dict(pairs)
+
+    data = json.loads(path.read_bytes(), object_pairs_hook=unique)
+    if not isinstance(data, dict):
+        raise TypeError(f"{path}: expected a JSON object")
+    return data
+
+
+def label(data, key):
+    value = data.get(key)
+    if not isinstance(value, str) or not value.strip() or len(value) > 256:
+        raise ValueError(f"Expected a non-empty {key} of at most 256 characters")
+    if value != value.strip():
+        raise ValueError(f"{key} has leading or trailing whitespace")
+    return value
+
+
+def payload(folder):
+    total = 0
+    names = set()
+    for path in sorted(folder.rglob("*")):
+        rel = path.relative_to(folder)
+        if path.is_symlink():
+            raise ValueError(f"{path}: symbolic links are not allowed")
+        if rel.parts[0] not in (
+            "manifest.json",
+            "icon.svg",
+            "bin",
+            "skills",
+        ):
+            continue
+        if any(p.startswith(".") or p == "node_modules" for p in rel.parts):
+            raise ValueError(
+                f"{path}: private files and dependency trees are not allowed"
+            )
+        if path.is_dir():
+            continue
+        name = rel.as_posix()
+        if (
+            not path.is_file()
+            or "\\" in name
+            or rel.suffix.lower() in {".key", ".p12", ".pem", ".pfx", ".env", ".log"}
+        ):
+            raise ValueError(f"{path}: unsupported package file")
+        if name.casefold() in names:
+            raise ValueError(f"{path}: duplicate archive path")
+        names.add(name.casefold())
+        size = path.stat().st_size
+        total += size
+        if size > 8 * MIB or total > 24 * MIB or len(names) > 64:
+            raise ValueError(f"{path}: exceeds Desktop ZIP limits")
+        yield name, path
+
+
+def package(folder, output):
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError(f"{folder}: expected a plugin directory")
+    files = dict(payload(folder))
+    if "manifest.json" not in files:
+        raise ValueError(f"{folder}: missing manifest.json")
+    manifest = read_json(files["manifest.json"])
+    plugin_id = label(manifest, "id")
+    version = label(manifest, "plugin_version")
+    if plugin_id != folder.name or not ID.fullmatch(plugin_id):
+        raise ValueError(f"{folder}: directory must match the plugin ID")
+    if not VERSION.fullmatch(version):
+        raise ValueError(f"{folder}: expected a numeric major.minor.patch version")
+    for channel in manifest.get("channels", []):
+        if f"bin/{channel['command']}" not in files:
+            raise ValueError(f"{folder}: missing channel executable")
+
+    asset = output / f"{plugin_id}-{version}.zip"
+    with ZipFile(asset, "w") as archive:
+        for name, path in files.items():
+            # Fixed timestamps, permissions and stored bytes give identical hashes on every runner.
+            entry = ZipInfo(name)
+            entry.create_system = 3
+            entry.external_attr = (
+                0o100755 if name.startswith("bin/") else 0o100644
+            ) << 16
+            archive.writestr(entry, path.read_bytes())
+    if asset.stat().st_size > 16 * MIB:
+        raise ValueError(f"{asset.name}: exceeds the 16 MiB ZIP limit")
+    check = subprocess.run(
+        ["node", "scripts/verify.mjs", asset.resolve(), plugin_id, version],
+        cwd=ROOT,
+        capture_output=True,
+        check=False,
+        text=True,
+        timeout=30,
+    )
+    if check.returncode:
+        raise ValueError(f"{folder}: {check.stderr.strip()}")
+
+    capabilities = {
+        "runtime": manifest.get("runtime") or manifest.get("command"),
+        "mcp": manifest.get("connectors"),
+        "skill": any(
+            p.startswith("skills/") and p.endswith("/SKILL.md") for p in files
+        ),
+        "channel": manifest.get("channels"),
+    }
+    return {
+        "id": plugin_id,
+        "name": label(manifest, "name"),
+        "version": version,
+        "description": label(manifest, "description"),
+        "capabilities": [key for key, present in capabilities.items() if present],
+        "asset": asset.name,
+        "sha256": hashlib.sha256(asset.read_bytes()).hexdigest(),
+    }
+
+
+def build(root, output, revision):
+    market = read_json(root / "marketplace.json")
+    source = root / "plugins"
+    if source.is_symlink():
+        raise ValueError("plugins/ cannot be a symbolic link")
+    catalog = {
+        "schema_version": 1,
+        "name": label(market, "name"),
+        "description": label(market, "description"),
+        "release": f"catalog-{revision}",
+        "plugins": [
+            package(p, output) for p in sorted(source.iterdir()) if p.name != ".gitkeep"
+        ],
+    }
+    (output / "catalog.json").write_text(
+        json.dumps(catalog, indent=2, ensure_ascii=False) + "\n"
+    )
+    return catalog
+
+
+if __name__ == "__main__":
+    sha = subprocess.check_output(
+        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
+    ).strip()
+    with TemporaryDirectory(dir=ROOT) as work:
+        result = build(ROOT, Path(work), sha)
+        dest = ROOT / "dist"
+        if dest.exists():
+            shutil.rmtree(dest)
+        Path(work).rename(dest)
+    print(f"Built {len(result['plugins'])} packages in dist/")
