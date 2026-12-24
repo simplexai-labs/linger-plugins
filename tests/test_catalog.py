@@ -83,6 +83,26 @@ class Marketplace(unittest.TestCase):
                 archive.namelist(), ["manifest.json", "skills/meeting-notes/SKILL.md"]
             )
 
+    def test_rejects_unknown_package_folders_but_allows_docs_and_tests(self):
+        folder = self.add("mcp")
+        before = self.catalog()["plugins"]
+        for name in ["docs", "tests"]:
+            (folder / name).mkdir()
+            (folder / name / "example.md").write_text("not distributed")
+        for parent in [self.source, folder, folder / "docs"]:
+            (parent / ".DS_Store").touch()
+        self.assertEqual(self.catalog()["plugins"], before)
+        (folder / "skils").mkdir()
+        (folder / "skils" / "SKILL.md").write_text("unintended omission")
+        with self.assertRaisesRegex(ValueError, "skils"):
+            self.catalog()
+
+    def test_finder_metadata_is_excluded_from_packaged_trees(self):
+        folder = self.add("skill")
+        before = self.catalog()["plugins"]
+        (folder / "skills" / "meeting-notes" / ".DS_Store").touch()
+        self.assertEqual(self.catalog()["plugins"], before)
+
     def test_duplicate_id_cannot_hide_in_different_directory(self):
         shutil.copytree(self.add("skill"), self.source / "different")
         with self.assertRaisesRegex(ValueError, "directory must match"):

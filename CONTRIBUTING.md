@@ -35,8 +35,9 @@ An empty market produces `"plugins": []`. Keep generated files out of Git.
   hyphens or underscores, up to 32 characters. Bump the version when the
   package changes. Published ZIP names cannot be reused for different bytes.
 - Only `manifest.json`, optional `icon.svg`, `bin/` and `skills/` ship.
-  Keep documentation and tests outside those two directories. Never include
-  credentials or personal data. Symlinks are rejected. Keep the ZIP under
+  Keep extra directories at the plugin root limited to `docs/` and `tests/`.
+  The builder skips regular `.DS_Store` files and rejects symlinks and
+  unexpected directories. Never include credentials or personal data. Keep the ZIP under
   16 MiB, up to 64 entries and 8 MiB per entry. The builder uses fixed
   timestamps and stores entries without compression for reproducible bytes.
 - Use the [Computer contract](https://github.com/simplexai-labs/linger/blob/ea9a5e8e3cccbb0ff6467567b50d38163574e436/apps/computer/local-daemon/README.md#local-plugins)
@@ -79,8 +80,10 @@ records for users of older releases.
 ```
 
 Each ID and version pair must be unique and absent from the active catalog.
-A withdrawal records a warning. Existing installations and old releases stay
-intact.
+PR validation and publication both compare withdrawals with the latest live
+catalog. Keep every published pair, even when you change the reason, regroup
+versions or ship a higher version. If validation cannot read the previous
+catalog, it stops. Existing installations and old releases stay intact.
 
 ## Review and release
 
