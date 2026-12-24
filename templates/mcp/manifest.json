@@ -1,6 +1,7 @@
 {
   "id": "project-search",
   "name": "Project Search",
+  "manifest_version": 1,
   "plugin_version": "1.0.0",
   "description": "Find projects using a hosted MCP server.",
   "connectors": [

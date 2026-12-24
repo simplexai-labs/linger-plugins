@@ -1,4 +1,5 @@
 {
   "name": "Linger Plugins",
-  "description": "Agent runtimes, connectors, skills and channels for Linger."
+  "description": "Agent runtimes, connectors, skills and channels for Linger.",
+  "withdrawn": []
 }

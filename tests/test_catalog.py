@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import shutil
@@ -35,6 +36,7 @@ class Marketplace(unittest.TestCase):
         (self.source / ".gitkeep").touch()
         shutil.copytree(ROOT / "templates", self.root / "templates")
         self.assertEqual(self.catalog()["plugins"], [])
+        self.assertEqual(self.catalog()["withdrawn"], [])
         self.assertEqual(list(self.out.iterdir()), [self.out / "catalog.json"])
 
     def test_all_templates_import_into_desktop(self):
@@ -50,10 +52,24 @@ class Marketplace(unittest.TestCase):
                 "project-cli": ["skill"],
                 "meeting-notes": ["skill"],
                 "sample-agent": ["runtime"],
-                "project-search": ["mcp"],
+                "project-search": ["connector"],
                 "sample-chat": ["channel"],
             },
         )
+
+        by_id = {p["id"]: p for p in result["plugins"]}
+        self.assertEqual(by_id["project-cli"]["requirements"], ["project"])
+        self.assertEqual(by_id["sample-agent"]["requirements"], ["sample-agent"])
+        self.assertEqual(by_id["sample-chat"]["requirements"], ["node"])
+        self.assertEqual(by_id["sample-chat"]["platforms"], ["macos", "linux"])
+        for plugin_id, p in by_id.items():
+            self.assertEqual(p["manifest_version"], 1)
+            self.assertEqual(
+                p["runs_local_code"],
+                plugin_id not in ("project-search", "meeting-notes"),
+            )
+            self.assertEqual(p["size"], (self.out / p["asset"]).stat().st_size)
+            self.assertNotIn("icon_svg", p)
 
     def test_reproducible_zip_excludes_local_data_and_docs(self):
         path = self.add("skill")
@@ -109,3 +125,142 @@ class Marketplace(unittest.TestCase):
         (self.add("channel") / "bin/channel.mjs").unlink()
         with self.assertRaisesRegex(ValueError, "channel executable"):
             self.catalog()
+
+    def test_metadata_comes_from_the_discovered_package(self):
+        folder = self.add("skill")
+        manifest = folder / "manifest.json"
+        icon = '<svg><path d="M1 2"/></svg>'
+        (folder / "icon.svg").write_text("  " + icon + "\n")
+        manifest.write_text(
+            json.dumps(
+                {
+                    **read_json(manifest),
+                    "runtime": {"install_hint": "Documentation only"},
+                    "capabilities": ["runtime"],
+                    "docs_url": "https://example.org/docs/",
+                }
+            )
+        )
+        plugin = self.catalog()["plugins"][0]
+        self.assertEqual(plugin["capabilities"], ["skill"])
+        self.assertFalse(plugin["runs_local_code"])
+        self.assertEqual(plugin["docs_url"], "https://example.org/docs/")
+        self.assertEqual(plugin["platforms"], [])
+        self.assertEqual((self.out / plugin["icon"]).read_text(), icon)
+        self.assertEqual(
+            plugin["icon_sha256"], hashlib.sha256(icon.encode()).hexdigest()
+        )
+        self.assertNotIn("icon_svg", plugin)
+        script = folder / "skills/meeting-notes/scripts/command.sh"
+        script.parent.mkdir()
+        script.write_text("exit 1")
+        self.assertTrue(self.catalog()["plugins"][0]["runs_local_code"])
+        (folder / "icon.svg").write_text("<svg><script/></svg>")
+        with self.assertRaisesRegex(ValueError, "SVG"):
+            self.catalog()
+
+    def test_published_manifest_requires_an_explicit_supported_protocol(self):
+        manifest = self.add("skill") / "manifest.json"
+        data = read_json(manifest)
+        del data["manifest_version"]
+        for fields in (
+            {},
+            {"manifest_version": 2},
+            {"manifest_version": 0},
+            {"manifest_version": None},
+        ):
+            with (
+                self.subTest(fields=fields),
+                self.assertRaisesRegex(ValueError, "manifest_version"),
+            ):
+                manifest.write_text(json.dumps({**data, **fields}))
+                self.catalog()
+
+    def test_public_commands_cannot_publish_local_paths(self):
+        manifest = self.add("runtime") / "manifest.json"
+        data = read_json(manifest)
+        data["runtime"]["command"] = "/opt/example/sample-agent"
+        manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "bare command name"):
+            self.catalog()
+
+    def test_bundled_command_follows_declared_platform(self):
+        folder = self.add("runtime")
+        manifest = folder / "manifest.json"
+        data = read_json(manifest)
+        (folder / "bin").mkdir()
+        (folder / "bin/sample-agent.exe").write_text("test")
+        for platforms, expected in [
+            (["windows"], []),
+            (["linux"], ["sample-agent"]),
+            (["linux", "windows"], ["sample-agent"]),
+        ]:
+            with self.subTest(platforms=platforms):
+                data["platforms"] = platforms
+                manifest.write_text(json.dumps(data))
+                self.assertEqual(self.catalog()["plugins"][0]["requirements"], expected)
+
+    def test_pinned_dependencies_are_reported_without_provisioning(self):
+        folder = self.add("runtime")
+        manifest = folder / "manifest.json"
+        data = read_json(manifest)
+        runtime = data["runtime"]
+        for spec in ("pkg", "pkg@latest", "pkg@^1.2.3", "@org/pkg@1.2"):
+            runtime["npm_package"] = spec
+            manifest.write_text(json.dumps(data))
+            with (
+                self.subTest(spec=spec),
+                self.assertRaisesRegex(ValueError, "exact version"),
+            ):
+                self.catalog()
+        runtime["npm_package"] = "@org/pkg@1.2.3"
+        data["connectors"] = [
+            {
+                "id": "search",
+                "name": "Search",
+                "transport": "stdio",
+                "command": "search",
+                "npm_package": "search@latest",
+            }
+        ]
+        manifest.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, "npm_package"):
+            self.catalog()
+        data["connectors"][0]["npm_package"] = "search@1.2.3"
+        manifest.write_text(json.dumps(data))
+        record = self.catalog()["plugins"][0]
+        self.assertEqual(record["capabilities"], ["runtime", "connector"])
+        self.assertEqual(record["npm_packages"], ["@org/pkg@1.2.3", "search@1.2.3"])
+        self.assertEqual(record["requirements"], [])
+        (folder / "bin").mkdir()
+        (folder / "bin/sample-agent").write_text("exit 1")
+        self.assertEqual(self.catalog()["plugins"][0]["npm_packages"], ["search@1.2.3"])
+
+    def test_withdrawals_do_not_conflict_with_a_fixed_version(self):
+        self.add("skill")
+        file = self.root / "marketplace.json"
+        market = read_json(file)
+        previous = {
+            "id": "meeting-notes",
+            "versions": ["0.1.0", "0.2.0"],
+            "reason": "Incorrect output",
+        }
+
+        def declare(entries):
+            file.write_text(json.dumps({**market, "withdrawn": entries}))
+            return self.catalog()
+
+        self.assertEqual(declare([previous])["withdrawn"], [previous])
+        for fields in (
+            {"versions": ["1.0.0"]},
+            {"id": "../demo"},
+            {"versions": []},
+            {"versions": ["latest"]},
+            {"versions": "0.1.0"},
+            {"reason": " "},
+            {"extra": True},
+        ):
+            with self.subTest(fields=fields), self.assertRaises(ValueError):
+                declare([{**previous, **fields}])
+        with self.assertRaisesRegex(ValueError, "already withdrawn"):
+            declare([previous, previous])

@@ -38,15 +38,21 @@ The Meeting Notes skill turns rough notes into decisions and action items. It ne
 | --- | --- | --- |
 | Run a coding agent | [Runtime](templates/runtime/) | Point to an installed ACP executable and declare any required settings. |
 | Connect a tool server | [MCP](templates/mcp/) | Replace the example HTTPS endpoint with a real MCP server. |
-| Work through a command-line tool | [CLI + Skill](templates/cli/) | Document the CLI commands and declare the provider's sign-in origin. |
+| Work through a command-line tool | [CLI + Skill](templates/cli/) | List the required CLI in `requirements`, document its commands and declare the sign-in origin. |
 | Teach an agent a workflow | [Skill](templates/skill/) | Edit the instructions in SKILL.md. |
-| Pair a private chat | [Channel](templates/channel/) | Implement pairing, receiving and sending in the bundled adapter. |
+| Pair a private chat | [Channel](templates/channel/) | Bundle the adapter, declare its platforms and implement messaging and pairing. |
 
 The templates demonstrate package formats. Only the skill works as-is. The channel refuses pairing and sending until you implement the provider. Combine capabilities in a single package when useful.
 
+Check `platforms`, `requirements` and `npm_packages` before installing. The CLI
+template needs `project` on PATH. The channel example uses Node.js on macOS
+or Linux. Desktop may download pinned npm packages with pnpm or npm. The ZIP
+digest covers only the bundled files.
+
 ## Find a release
 
-Every successful publication produces a `catalog.json` and one ZIP per plugin. Replace `OWNER/REPO` with the marketplace repository.
+A changed catalog produces `catalog.json`, one ZIP per plugin and any optional
+icons. Check `withdrawn` before installing an older version. Replace `OWNER/REPO` with the marketplace repository.
 
 ```text
 https://github.com/OWNER/REPO/releases/latest/download/catalog.json

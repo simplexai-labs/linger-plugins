@@ -1,6 +1,7 @@
 {
   "id": "sample-agent",
   "name": "Sample Agent",
+  "manifest_version": 1,
   "plugin_version": "1.0.0",
   "description": "Run an installed ACP agent on this Computer.",
   "runtime": {
