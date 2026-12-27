@@ -40,9 +40,9 @@ An empty market produces `"plugins": []`. Keep generated files out of Git.
   unexpected directories. Never include credentials or personal data. Keep the ZIP under
   16 MiB, up to 64 entries and 8 MiB per entry. The builder uses fixed
   timestamps and stores entries without compression for reproducible bytes.
-- Use the [Computer contract](https://github.com/simplexai-labs/linger/blob/ea9a5e8e3cccbb0ff6467567b50d38163574e436/apps/computer/local-daemon/README.md#local-plugins)
+- Use the [Computer contract](https://github.com/simplexai-labs/linger/blob/0b4cebd5588c84907518d50f4c747cdcbc6fd714/apps/computer/local-daemon/README.md#local-plugins)
   for environment settings, npm packages, HTTP and stdio connectors. CLI
-  workflows use skills. The CLI owns its login. See the [channel contract](https://github.com/simplexai-labs/linger/blob/ea9a5e8e3cccbb0ff6467567b50d38163574e436/examples/plugins/README.md)
+  workflows use skills. The CLI owns its login. See the [channel contract](https://github.com/simplexai-labs/linger/blob/0b4cebd5588c84907518d50f4c747cdcbc6fd714/examples/plugins/README.md)
   for pairing and delivery. Never declare a package trusted.
 
 ## Describe installation requirements

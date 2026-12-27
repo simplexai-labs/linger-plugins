@@ -146,6 +146,14 @@ class Marketplace(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "channel executable"):
             self.catalog()
 
+    def test_skill_with_bundled_helper_requires_local_execution(self):
+        folder = self.add("skill") / "bin"
+        folder.mkdir()
+        (folder / "helper").write_text("inert fixture")
+        plugin = self.catalog()["plugins"][0]
+        self.assertEqual(plugin["capabilities"], ["skill"])
+        self.assertTrue(plugin["runs_local_code"])
+
     def test_metadata_comes_from_the_discovered_package(self):
         folder = self.add("skill")
         manifest = folder / "manifest.json"
