@@ -2,7 +2,7 @@
 # Use the public Desktop importer and Computer parser from the same revision.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-revision=ea9a5e8e3cccbb0ff6467567b50d38163574e436
+revision=0b4cebd5588c84907518d50f4c747cdcbc6fd714
 src=.cache/linger
 if [[ ! -e $src/.git ]]; then
   git init -q "$src"
