@@ -59,7 +59,9 @@ class Marketplace(unittest.TestCase):
 
         by_id = {p["id"]: p for p in result["plugins"]}
         self.assertEqual(by_id["project-cli"]["requirements"], ["project"])
-        self.assertEqual(by_id["sample-agent"]["requirements"], ["sample-agent"])
+        self.assertEqual(
+            by_id["sample-agent"]["npm_packages"], ["@example/sample-agent@1.0.0"]
+        )
         self.assertEqual(by_id["sample-chat"]["requirements"], ["node"])
         self.assertEqual(by_id["sample-chat"]["platforms"], ["macos", "linux"])
         for plugin_id, p in by_id.items():
@@ -216,6 +218,7 @@ class Marketplace(unittest.TestCase):
         folder = self.add("runtime")
         manifest = folder / "manifest.json"
         data = read_json(manifest)
+        del data["runtime"]["npm_package"]
         (folder / "bin").mkdir()
         (folder / "bin/sample-agent.exe").write_text("test")
         for platforms, expected in [

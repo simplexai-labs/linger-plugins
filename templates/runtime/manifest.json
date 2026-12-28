@@ -3,11 +3,11 @@
   "name": "Sample Agent",
   "manifest_version": 1,
   "plugin_version": "1.0.0",
-  "description": "Run an installed ACP agent on this Computer.",
+  "description": "Run an ACP agent on this Computer.",
   "runtime": {
     "command": "sample-agent",
     "args": ["acp"],
-    "install_hint": "Install the sample-agent executable on PATH."
+    "npm_package": "@example/sample-agent@1.0.0"
   },
   "allowed_env": [
     { "key": "SAMPLE_API_KEY", "label": "API key", "secret": true, "required": true }
