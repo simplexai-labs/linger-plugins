@@ -7,7 +7,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from scripts.catalog import ROOT, build, read_json
+from scripts.catalog import CATEGORIES, ROOT, build, read_json
 
 
 class Marketplace(unittest.TestCase):
@@ -25,7 +25,7 @@ class Marketplace(unittest.TestCase):
 
     def add(self, template):
         src = ROOT / "templates" / template
-        path = self.source / read_json(src / "manifest.json")["id"]
+        path = self.source / template / read_json(src / "manifest.json")["id"]
         shutil.copytree(src, path)
         return path
 
@@ -33,14 +33,15 @@ class Marketplace(unittest.TestCase):
         return build(self.root, self.out, "abc123")
 
     def test_empty_market_ignores_templates_and_unrelated_files(self):
-        (self.source / ".gitkeep").touch()
+        (self.source / "mcp").mkdir()
+        (self.source / "mcp" / ".gitkeep").touch()
         shutil.copytree(ROOT / "templates", self.root / "templates")
         self.assertEqual(self.catalog()["plugins"], [])
         self.assertEqual(self.catalog()["withdrawn"], [])
         self.assertEqual(list(self.out.iterdir()), [self.out / "catalog.json"])
 
     def test_all_templates_import_into_desktop(self):
-        for kind in ("runtime", "mcp", "cli", "skill", "channel"):
+        for kind in CATEGORIES:
             self.add(kind)
         result = self.catalog()
         self.assertEqual(result["name"], "Fork")
@@ -59,15 +60,17 @@ class Marketplace(unittest.TestCase):
 
         by_id = {p["id"]: p for p in result["plugins"]}
         self.assertEqual(by_id["project-cli"]["requirements"], ["project"])
-        self.assertEqual(by_id["sample-agent"]["requirements"], ["sample-agent"])
+        self.assertEqual(
+            by_id["sample-agent"]["npm_packages"], ["@example/sample-agent@1.0.0"]
+        )
+        self.assertEqual(
+            by_id["project-search"]["npm_packages"], ["@example/project-files@1.0.0"]
+        )
         self.assertEqual(by_id["sample-chat"]["requirements"], ["node"])
         self.assertEqual(by_id["sample-chat"]["platforms"], ["macos", "linux"])
         for plugin_id, p in by_id.items():
             self.assertEqual(p["manifest_version"], 1)
-            self.assertEqual(
-                p["runs_local_code"],
-                plugin_id not in ("project-search", "meeting-notes"),
-            )
+            self.assertEqual(p["runs_local_code"], plugin_id != "meeting-notes")
             self.assertEqual(p["size"], (self.out / p["asset"]).stat().st_size)
             self.assertNotIn("icon_svg", p)
 
@@ -89,7 +92,7 @@ class Marketplace(unittest.TestCase):
         for name in ["docs", "tests"]:
             (folder / name).mkdir()
             (folder / name / "example.md").write_text("not distributed")
-        for parent in [self.source, folder, folder / "docs"]:
+        for parent in [self.source, folder.parent, folder, folder / "docs"]:
             (parent / ".DS_Store").touch()
         self.assertEqual(self.catalog()["plugins"], before)
         (folder / "skils").mkdir()
@@ -104,9 +107,31 @@ class Marketplace(unittest.TestCase):
         self.assertEqual(self.catalog()["plugins"], before)
 
     def test_duplicate_id_cannot_hide_in_different_directory(self):
-        shutil.copytree(self.add("skill"), self.source / "different")
-        with self.assertRaisesRegex(ValueError, "directory must match"):
-            self.catalog()
+        folder = self.add("skill")
+        for place, message in [
+            (folder.parent / "different", "directory must match"),
+            (self.source / "cli" / folder.name, "already uses this plugin ID"),
+        ]:
+            with (
+                self.subTest(place=place.name),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                shutil.copytree(folder, place)
+                self.catalog()
+            shutil.rmtree(place)
+
+    def test_packages_need_a_known_category(self):
+        folder = self.add("skill")
+        before = self.catalog()["plugins"]
+        for place in [self.source / folder.name, self.source / "tools" / folder.name]:
+            with (
+                self.subTest(place=place.parent.name),
+                self.assertRaisesRegex(ValueError, "plugins/<category>/<id>/"),
+            ):
+                shutil.copytree(folder, place)
+                self.catalog()
+            shutil.rmtree(self.source / place.relative_to(self.source).parts[0])
+        self.assertEqual(self.catalog()["plugins"], before)
 
     def test_ambiguous_json_and_invalid_versions_fail(self):
         manifest = self.add("skill") / "manifest.json"
@@ -119,7 +144,7 @@ class Marketplace(unittest.TestCase):
             self.catalog()
 
     def test_host_rejects_self_declared_trust(self):
-        manifest = self.add("runtime") / "manifest.json"
+        manifest = self.add("agent-runtime") / "manifest.json"
         manifest.write_text(json.dumps({**read_json(manifest), "trusted": True}))
         with self.assertRaisesRegex(ValueError, "cannot declare trust"):
             self.catalog()
@@ -205,7 +230,7 @@ class Marketplace(unittest.TestCase):
                 self.catalog()
 
     def test_public_commands_cannot_publish_local_paths(self):
-        manifest = self.add("runtime") / "manifest.json"
+        manifest = self.add("agent-runtime") / "manifest.json"
         data = read_json(manifest)
         data["runtime"]["command"] = "/opt/example/sample-agent"
         manifest.write_text(json.dumps(data))
@@ -213,9 +238,10 @@ class Marketplace(unittest.TestCase):
             self.catalog()
 
     def test_bundled_command_follows_declared_platform(self):
-        folder = self.add("runtime")
+        folder = self.add("agent-runtime")
         manifest = folder / "manifest.json"
         data = read_json(manifest)
+        del data["runtime"]["npm_package"]
         (folder / "bin").mkdir()
         (folder / "bin/sample-agent.exe").write_text("test")
         for platforms, expected in [
@@ -229,7 +255,7 @@ class Marketplace(unittest.TestCase):
                 self.assertEqual(self.catalog()["plugins"][0]["requirements"], expected)
 
     def test_pinned_dependencies_are_reported_without_provisioning(self):
-        folder = self.add("runtime")
+        folder = self.add("agent-runtime")
         manifest = folder / "manifest.json"
         data = read_json(manifest)
         runtime = data["runtime"]

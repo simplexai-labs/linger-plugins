@@ -3,13 +3,26 @@
   "name": "Project Search",
   "manifest_version": 1,
   "plugin_version": "1.0.0",
-  "description": "Find projects using a hosted MCP server.",
+  "description": "Find projects and files using MCP servers.",
+  "platforms": ["macos", "linux", "windows"],
+  "docs_url": "https://example.org/api-keys",
   "connectors": [
     {
       "id": "search",
       "name": "Project Search",
       "transport": "http",
       "url": "https://mcp.example.org/mcp"
+    },
+    {
+      "id": "files",
+      "name": "Project Files",
+      "transport": "stdio",
+      "command": "project-files",
+      "args": ["--stdio"],
+      "npm_package": "@example/project-files@1.0.0"
     }
+  ],
+  "allowed_env": [
+    { "key": "PROJECT_API_KEY", "label": "API key", "secret": true, "required": true }
   ]
 }

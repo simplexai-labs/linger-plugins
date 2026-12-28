@@ -1,0 +1,23 @@
+{
+  "id": "dsh",
+  "name": "DeepSeekHarness",
+  "manifest_version": 1,
+  "plugin_version": "1.0.0",
+  "description": "Run DeepSeek Harness (DSH) as an Agent runtime on this Computer with your DeepSeek API key.",
+  "platforms": ["macos", "linux", "windows"],
+  "docs_url": "https://platform.deepseek.com/api_keys",
+  "runtime": {
+    "command": "dsh",
+    "args": ["--profile", "acp"],
+    "npm_package": "@deepseek-ai/dsh@0.4.0-rc.1"
+  },
+  "allowed_env": [
+    {
+      "key": "DEEPSEEK_API_KEY",
+      "label": "DeepSeek API key",
+      "secret": true,
+      "required": true,
+      "placeholder": "sk-..."
+    }
+  ]
+}

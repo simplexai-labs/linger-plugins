@@ -1,0 +1,26 @@
+{
+  "id": "mimocode",
+  "name": "MiMoCode",
+  "manifest_version": 1,
+  "plugin_version": "1.0.0",
+  "description": "Run Xiaomi MiMoCode as an Agent runtime on this Computer with your MiMo account or API key.",
+  "platforms": ["macos", "linux", "windows"],
+  "docs_url": "https://mimo.mi.com/platform/console/api-keys",
+  "subscription_url": "https://mimo.mi.com/platform/token-plan",
+  "runtime": {
+    "command": "mimo",
+    "args": ["acp"],
+    "npm_package": "@mimo-ai/cli@0.1.18",
+    "login_args": ["auth", "login", "-p", "xiaomi"],
+    "login_file": ".local/share/mimocode/auth.json"
+  },
+  "allowed_env": [
+    {
+      "key": "XIAOMI_API_KEY",
+      "label": "MiMo API key",
+      "secret": true,
+      "required": true,
+      "placeholder": "sk-... or tp-..."
+    }
+  ]
+}

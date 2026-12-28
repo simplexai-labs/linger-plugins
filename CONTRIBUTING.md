@@ -2,8 +2,11 @@
 
 [English](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md) · [Quick start](README.md)
 
-Choose a [template](templates/) and put one package under `plugins/<id>/`.
-Keep the ID stable. For changes to the shared marketplace, submit a pull request.
+Choose a [template](templates/) and put one package under `plugins/<category>/<id>/`.
+The categories are named like the templates: `agent-runtime`, `mcp`, `cli`, `skill` and
+`channel`. A package that combines several goes under its main one. Categories only
+organize this repository. Each ID must be unique across all of them and stay stable. For changes to the shared marketplace, submit a pull request
+and add the plugin to the table in both READMEs.
 You can publish from your own fork independently.
 
 ## Build and check locally
@@ -34,16 +37,18 @@ An empty market produces `"plugins": []`. Keep generated files out of Git.
 - Start IDs with a lowercase letter or digit. Use lowercase letters, digits,
   hyphens or underscores, up to 32 characters. Bump the version when the
   package changes. Published ZIP names cannot be reused for different bytes.
-- Only `manifest.json`, optional `icon.svg`, `bin/` and `skills/` ship.
+- Only `manifest.json`, optional `icon.svg`, `bin/` and `skills/` ship. Put a
+  `README.md` beside them for people browsing the repository.
   Keep extra directories at the plugin root limited to `docs/` and `tests/`.
   The builder skips regular `.DS_Store` files and rejects symlinks and
   unexpected directories. Never include credentials or personal data. Keep the ZIP under
   16 MiB, up to 64 entries and 8 MiB per entry. The builder uses fixed
   timestamps and stores entries without compression for reproducible bytes.
-- Use the [Computer contract](https://github.com/simplexai-labs/linger/blob/0b4cebd5588c84907518d50f4c747cdcbc6fd714/apps/computer/local-daemon/README.md#local-plugins)
-  for environment settings, npm packages, HTTP and stdio connectors. CLI
-  workflows use skills. The CLI owns its login. See the [channel contract](https://github.com/simplexai-labs/linger/blob/0b4cebd5588c84907518d50f4c747cdcbc6fd714/examples/plugins/README.md)
-  for pairing and delivery. Never declare a package trusted.
+- Spell field names exactly as in the templates. Linger ignores names it does not
+  know, so a typo passes the build.
+- The sections below cover each kind of plugin. For every rule, read the [Computer contract](https://github.com/simplexai-labs/linger/blob/3b819d702ee2d338f57ea449c5efde200fffec76/apps/computer/local-daemon/README.md#local-plugins)
+  and the [channel contract](https://github.com/simplexai-labs/linger/blob/3b819d702ee2d338f57ea449c5efde200fffec76/examples/plugins/README.md).
+  Never declare a package trusted.
 
 ## Describe installation requirements
 
@@ -66,8 +71,149 @@ Reusing a version requires identical ZIP bytes.
   such as `@example/tool@1.2.3`. The host reports unbundled packages under
   `npm_packages`. Installation may need Node.js and pnpm or npm. Test these
   downloads separately. The ZIP digest excludes downloaded dependencies.
-- Set `docs_url` to the public guide. The host validates optional `icon.svg`
+- Set `docs_url` to the page where people get their API key, or to the public
+  guide if no key is needed. Leave out `?` and `#` parts. The host validates optional `icon.svg`
   or inline `icon_svg`. The publisher uploads the validated icon separately.
+
+## Build a runtime plugin
+
+A runtime is a coding agent that speaks [ACP](https://agentclientprotocol.com/) 1.0
+over stdio. [DeepSeekHarness](plugins/agent-runtime/dsh/) is a complete example with an API key,
+and [MiMoCode](plugins/agent-runtime/mimocode/) adds browser sign-in. Linger shows these
+manifest fields during setup:
+
+| Field | What people see |
+| --- | --- |
+| `runtime.command`, `runtime.args` | Linger runs this command to start the agent. |
+| `runtime.npm_package` | The agent's npm package with an exact version. Linger installs it for the user. |
+| `runtime.install_hint` | Only for an agent that is not on npm: a command to copy and run in Terminal. Write a command, not a sentence. |
+| `allowed_env` | One input per entry: `label`, `placeholder`, `secret` and `required`. The value reaches the agent as `key`. |
+| `docs_url` | The **Get a key** link. Use the provider's own key page. Without it, the link is hidden. |
+| `runtime.login_args` | For an agent with its own account login: the arguments that start it, such as `["login"]`. Setup then shows **Sign in with browser**. |
+| `runtime.login_file` | Only if that login also exits with code 0 when the user refuses: a file under the home directory that the agent writes after a successful login. |
+| `subscription_url` | The **Subscription** link to the provider's plans. Optional. It only opens a page and does not sign in. |
+
+- The agent must answer `initialize` and `session/new`. Models come from the
+  session's `configOptions` or `models`. Send `session/request_permission` before
+  risky actions and include the full command or arguments in the tool call.
+- Mark a key as `required` unless the agent reports a missing login as an ACP
+  authentication error. Otherwise people only find out when their first message fails.
+  If you are not sure, mark it as `required`.
+- If the agent is on npm, set `npm_package` in `runtime`, pinned to an exact version
+  such as `@example/agent@1.2.3`. Importing the plugin downloads nothing. The
+  user presses Install in Setup and sees the progress, so nobody opens Terminal. The package's own install script runs, for example to download the
+  program. Scripts of its dependencies do not. A large agent can take several minutes,
+  and the user can cancel it.
+- Offer every way the agent can sign in. Declare `allowed_env` for an API key and
+  `login_args` for an account or subscription. With both, either one is enough, so
+  keep the key `required`. With only a key, leave `login_args` out.
+- Linger runs `login_args` without a terminal. The command must open the browser
+  itself, need no further input and exit within five minutes. Older Linger versions
+  ignore these fields and ask for the key.
+- To choose between exit code and `login_file`, start the login, refuse it in the
+  browser and run `echo $?`. If it prints `0`, set `login_file`, for example
+  `.config/example/auth.json`. Linger checks only whether the file changed and never
+  reads it.
+- Use `install_hint` only for an agent that is not on npm. Linger shows the command but
+  never runs it, so every user has to run it themselves.
+
+## Build a connector plugin
+
+A connector is an [MCP](https://modelcontextprotocol.io/) server. Start from the
+[MCP template](templates/mcp/). It has a hosted server (`http`) and one that runs on
+the Computer (`stdio`). Delete the one you do not need, and `allowed_env` if nothing
+uses the key. For a hosted server, decide how people sign in:
+
+| The server | In the manifest |
+| --- | --- |
+| Is open, or offers browser sign-in | Leave out `auth_env`. Browser sign-in needs OAuth with dynamic client registration and PKCE (S256). |
+| Needs an API key | Declare the key in `allowed_env` and name it in the connector's `auth_env`. Linger sends it as `Authorization: Bearer <key>`. Other headers are not supported. |
+
+```json
+"connectors": [
+  { "id": "search", "name": "Project Search", "transport": "http",
+    "url": "https://mcp.example.org/mcp", "auth_env": "PROJECT_API_KEY" }
+],
+"allowed_env": [
+  { "key": "PROJECT_API_KEY", "label": "API key", "secret": true, "required": true }
+]
+```
+
+- Always mark a key used by `auth_env` as `required`. Linger does not contact the
+  server until the key is saved. If the server also works without a key, leave
+  `auth_env` out.
+- For a server that runs on the Computer, set `transport` to `stdio` and use `command`,
+  `args` and `npm_package` instead of `url`. Linger installs the package for the user,
+  like a runtime's. The server receives the `allowed_env` values as environment variables.
+
+## Build a CLI plugin
+
+A CLI plugin is a skill that tells the Agent which commands to run. Start from the
+[CLI template](templates/cli/). The folder under `skills/` must match `name` in `SKILL.md`.
+
+- Linger does not install the command, and `npm_package` works only for runtimes and
+  `stdio` connectors. Put the exact install command in `SKILL.md`, as the template does,
+  and have the Agent ask the owner before running it.
+- Tell the Agent how to check that the command is installed and signed in, and what
+  to say when it is not.
+- If signing in only takes opening a link, list the page's origin in
+  `authorization.origins`, such as `https://login.example.org`. Use up to eight HTTPS
+  origins without a path or port. Send the link in the template's format so chat can open it.
+- If signing in needs typed input or a one-time code, leave out `authorization` and
+  have the skill ask the owner to run the command in Terminal.
+
+## Build a channel plugin
+
+A channel connects one private conversation to the owner's Another Me. Start from the
+[channel template](templates/channel/), which already reads and writes the messages.
+You do not need the helper or bundler that the channel contract mentions. Fill in
+three handlers:
+
+| Method | Example `params` | Example `result` |
+| --- | --- | --- |
+| `channel/pair` | `{"channel_id":"private","method":"pair","session":"s1"}` | `{"state":"paired","peer":"user-42","cursor":"100"}` |
+| `channel/receive` | The same with `"method":"receive"`, plus `"peer":"user-42","cursor":"100"` | `{"state":"message","peer":"user-42","external_id":"101","text":"Hello","cursor":"101"}` |
+| `channel/send` | The same with `"method":"send"`, plus `"peer":"user-42","text":"Hi"` | `{"state":"sent"}` |
+
+- Return `peer`, `external_id` and `cursor` as strings, even if the provider uses numbers.
+- Answer each call within 18 seconds. Return `{"state":"idle"}` when nothing is new,
+  with the next `cursor` if you skipped something.
+- `allowed_env` values, such as a bot token, arrive as environment variables. The
+  program may stop between calls, so keep its state in the `LINGER_CHANNEL_HOME` folder.
+- `node_modules` cannot ship. Bundle npm dependencies into the file under `bin/`.
+
+Make the file executable with `chmod +x`, then try a handler without Linger by sending one request:
+
+```sh
+echo '{"jsonrpc":"2.0","id":1,"method":"channel/pair","params":{"channel_id":"private","method":"pair","session":"s1"}}' \
+  | LINGER_CHANNEL_HOME="$(mktemp -d)" plugins/channel/<id>/bin/channel.mjs
+```
+
+The unchanged template answers `{"jsonrpc":"2.0","id":1,"result":{"state":"failed"}}`.
+
+## Add an icon
+
+Save the product's original logo as `icon.svg`, up to 16 KB. Follow the owner's
+brand guidelines and say in the plugin's README where the file comes from. Check
+it on light and dark backgrounds, because Linger does not recolor it. If the owner
+offers no SVG, leave the icon out and Linger shows a generic one. Do not redraw a logo.
+
+Use only `svg`, `title`, `desc`, `g`, `path`, `rect`, `circle`, `ellipse`, `line`,
+`polyline`, `polygon`, `defs`, `linearGradient`, `radialGradient`, `stop`, `clipPath`,
+`mask`, `symbol` and `use`. Scripts, `<style>`, filters, embedded images, external
+links and `<?xml ?>` headers are not supported. If the original uses `<style>` only for
+colors, move them to attributes such as `fill` and leave the shapes unchanged. Linger drops an unsupported icon
+without an error, so check that `dist/` contains `<id>-<version>.svg` after a build.
+
+## Try the package in Linger
+
+Run `python3 scripts/catalog.py`, then import `dist/<id>-<version>.zip` in Linger
+Desktop under **Settings → Plugins**. Before opening a pull request, check that:
+
+1. The name, icon and description are correct.
+2. Setup explains what to do when the command or key is missing.
+3. After you enable it, an Agent can use it to finish a real request.
+4. Disabling stops it, and uninstalling removes it.
 
 ## Withdraw a version
 

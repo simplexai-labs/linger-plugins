@@ -2,7 +2,8 @@
 import { createInterface } from "node:readline";
 
 // Replace the safe defaults with your provider's pairing and delivery logic.
-// Use LINGER_CHANNEL_HOME for session state. Keep stdout for JSON-RPC only.
+// Read the token from SAMPLE_BOT_TOKEN. Use LINGER_CHANNEL_HOME for session state.
+// Keep stdout for JSON-RPC only.
 const handlers = new Map([
   ["channel/pair", async () => ({ state: "failed" })],
   ["channel/receive", async () => ({ state: "idle" })],

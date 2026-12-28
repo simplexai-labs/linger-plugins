@@ -6,6 +6,7 @@
   "platforms": ["macos", "linux"],
   "requirements": ["node"],
   "description": "Pair a private conversation with a text channel.",
+  "docs_url": "https://example.org/bots",
   "channels": [
     {
       "id": "private",
@@ -14,5 +15,8 @@
       "command": "channel.mjs",
       "capabilities": ["text"]
     }
+  ],
+  "allowed_env": [
+    { "key": "SAMPLE_BOT_TOKEN", "label": "Bot token", "secret": true, "required": true }
   ]
 }
