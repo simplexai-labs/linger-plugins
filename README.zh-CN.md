@@ -13,19 +13,19 @@
 
 | 插件 | 用途 |
 | --- | --- |
-| [DeepSeekHarness](plugins/dsh/) | 使用你的 DeepSeek API 密钥，将 DeepSeek Harness 作为 Agent 运行时 |
-| [MiMoCode](plugins/mimocode/) | 使用你的小米 MiMo 账号或 API 密钥，将 MiMoCode 作为 Agent 运行时 |
+| [DeepSeekHarness](plugins/agent-runtime/dsh/) | 使用你的 DeepSeek API 密钥，将 DeepSeek Harness 作为 Agent 运行时 |
+| [MiMoCode](plugins/agent-runtime/mimocode/) | 使用你的小米 MiMo 账号或 API 密钥，将 MiMoCode 作为 Agent 运行时 |
 
 ## 发布第一个插件
 
 用会议纪要技能试一遍完整流程。它能从零散笔记中整理决策和待办，无需第三方账号。
 
 1. **Fork** 本仓库，在自己的仓库中打开 **Actions** 并启用工作流。公开仓库的 Fork 也是公开的，请勿提交内部代码或凭据。
-2. 在自己的仓库中编辑 [marketplace.json](marketplace.json)，给市场取个名字。把技能模板复制到以插件 ID 命名的目录。
+2. 在自己的仓库中编辑 [marketplace.json](marketplace.json)，给市场取个名字。把模板复制到同名分类下，目录名用插件 ID。
 
    ```sh
-   cp -R templates/skill plugins/meeting-notes
-   git add marketplace.json plugins/meeting-notes
+   cp -R templates/skill plugins/skill/meeting-notes
+   git add marketplace.json plugins/skill/meeting-notes
    git commit -m "feat: publish the meeting notes skill"
    git push
    ```
@@ -38,13 +38,13 @@
 
 | 想做什么 | 从这里开始 | 需要改什么 |
 | --- | --- | --- |
-| 接入编程 Agent | [运行时](templates/runtime/) | 填写 Agent 的 npm 包、ACP 启动命令和必要的配置项。完整示例：用 API 密钥见 [DeepSeekHarness](plugins/dsh/)，用浏览器登录见 [MiMoCode](plugins/mimocode/) |
-| 连接工具服务 | [MCP](templates/mcp/) | 将示例 HTTPS 地址换成实际的 MCP 服务地址 |
-| 让 Agent 使用命令行工具 | [CLI + 技能](templates/cli/) | 用 `requirements` 声明所需 CLI，写清命令用法与登录来源 |
+| 接入编程 Agent | [运行时](templates/agent-runtime/) | 填写 Agent 的 npm 包、ACP 启动命令和必要的配置项。完整示例：用 API 密钥见 [DeepSeekHarness](plugins/agent-runtime/dsh/)，用浏览器登录见 [MiMoCode](plugins/agent-runtime/mimocode/) |
+| 连接工具服务 | [MCP](templates/mcp/) | 保留在线服务并填写地址，或保留本机服务并填写 npm 包 |
+| 让 Agent 使用命令行工具 | [CLI + 技能](templates/cli/) | 用 `requirements` 声明所需 CLI，写清安装命令、用法与登录来源 |
 | 教 Agent 一套工作方法 | [技能](templates/skill/) | 编辑 SKILL.md 中的操作说明 |
-| 绑定外部私聊 | [频道](templates/channel/) | 声明支持的系统，在随包提供的程序中实现配对和消息收发 |
+| 绑定外部私聊 | [频道](templates/channel/) | 声明支持的系统和机器人令牌，在随包提供的程序中实现配对和消息收发 |
 
-模板用于展示插件的文件结构。只有会议纪要技能开箱即用。频道模板在接入实际服务前会拒绝配对和发送。一个插件也可以组合多种能力。
+模板用于展示插件的文件结构。只有会议纪要技能开箱即用。频道模板在接入实际服务前会拒绝配对和发送。一个插件也可以组合多种能力，放在主要能力所属的分类。
 
 安装前先看 `platforms`、`requirements` 和 `npm_packages`。例如，CLI 模板需要在 PATH 中找到 `project`，频道示例需要在 macOS 或 Linux 上运行 Node.js。在 Setup 里安装时，可能会通过 pnpm 或 npm 下载锁定版本的依赖。ZIP 摘要只覆盖随包提供的文件。
 

@@ -2,8 +2,10 @@
 
 [English](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md) · [Quick start](README.md)
 
-Choose a [template](templates/) and put one package under `plugins/<id>/`.
-Keep the ID stable. For changes to the shared marketplace, submit a pull request
+Choose a [template](templates/) and put one package under `plugins/<category>/<id>/`.
+The categories are named like the templates: `agent-runtime`, `mcp`, `cli`, `skill` and
+`channel`. A package that combines several goes under its main one. Categories only
+organize this repository. Each ID must be unique across all of them and stay stable. For changes to the shared marketplace, submit a pull request
 and add the plugin to the table in both READMEs.
 You can publish from your own fork independently.
 
@@ -76,8 +78,8 @@ Reusing a version requires identical ZIP bytes.
 ## Build a runtime plugin
 
 A runtime is a coding agent that speaks [ACP](https://agentclientprotocol.com/) 1.0
-over stdio. [DeepSeekHarness](plugins/dsh/) is a complete example with an API key,
-and [MiMoCode](plugins/mimocode/) adds browser sign-in. Linger shows these
+over stdio. [DeepSeekHarness](plugins/agent-runtime/dsh/) is a complete example with an API key,
+and [MiMoCode](plugins/agent-runtime/mimocode/) adds browser sign-in. Linger shows these
 manifest fields during setup:
 
 | Field | What people see |
@@ -118,7 +120,9 @@ manifest fields during setup:
 ## Build a connector plugin
 
 A connector is an [MCP](https://modelcontextprotocol.io/) server. Start from the
-[MCP template](templates/mcp/) and decide how people sign in:
+[MCP template](templates/mcp/). It has a hosted server (`http`) and one that runs on
+the Computer (`stdio`). Delete the one you do not need, and `allowed_env` if nothing
+uses the key. For a hosted server, decide how people sign in:
 
 | The server | In the manifest |
 | --- | --- |
@@ -139,14 +143,17 @@ A connector is an [MCP](https://modelcontextprotocol.io/) server. Start from the
   server until the key is saved. If the server also works without a key, leave
   `auth_env` out.
 - For a server that runs on the Computer, set `transport` to `stdio` and use `command`,
-  `args` and optional `npm_package` instead of `url`. It receives the
-  `allowed_env` values as environment variables.
+  `args` and `npm_package` instead of `url`. Linger installs the package for the user,
+  like a runtime's. The server receives the `allowed_env` values as environment variables.
 
 ## Build a CLI plugin
 
 A CLI plugin is a skill that tells the Agent which commands to run. Start from the
 [CLI template](templates/cli/). The folder under `skills/` must match `name` in `SKILL.md`.
 
+- Linger does not install the command, and `npm_package` works only for runtimes and
+  `stdio` connectors. Put the exact install command in `SKILL.md`, as the template does,
+  and have the Agent ask the owner before running it.
 - Tell the Agent how to check that the command is installed and signed in, and what
   to say when it is not.
 - If signing in only takes opening a link, list the page's origin in
@@ -179,7 +186,7 @@ Make the file executable with `chmod +x`, then try a handler without Linger by s
 
 ```sh
 echo '{"jsonrpc":"2.0","id":1,"method":"channel/pair","params":{"channel_id":"private","method":"pair","session":"s1"}}' \
-  | LINGER_CHANNEL_HOME="$(mktemp -d)" plugins/<id>/bin/channel.mjs
+  | LINGER_CHANNEL_HOME="$(mktemp -d)" plugins/channel/<id>/bin/channel.mjs
 ```
 
 The unchanged template answers `{"jsonrpc":"2.0","id":1,"result":{"state":"failed"}}`.

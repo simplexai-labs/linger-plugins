@@ -1,0 +1,24 @@
+{
+  "id": "sample-agent",
+  "name": "Sample Agent",
+  "manifest_version": 1,
+  "plugin_version": "1.0.0",
+  "description": "Run an ACP agent on this Computer with your account or API key.",
+  "platforms": ["macos", "linux", "windows"],
+  "docs_url": "https://example.org/api-keys",
+  "runtime": {
+    "command": "sample-agent",
+    "args": ["acp"],
+    "npm_package": "@example/sample-agent@1.0.0",
+    "login_args": ["login"]
+  },
+  "allowed_env": [
+    {
+      "key": "SAMPLE_API_KEY",
+      "label": "API key",
+      "secret": true,
+      "required": true,
+      "placeholder": "sk-..."
+    }
+  ]
+}

@@ -15,19 +15,19 @@ Fork this one to run your own. GitHub Actions builds everything using the reposi
 
 | Plugin | What it does |
 | --- | --- |
-| [DeepSeekHarness](plugins/dsh/) | Runs DeepSeek Harness as an Agent runtime with your DeepSeek API key. |
-| [MiMoCode](plugins/mimocode/) | Runs Xiaomi MiMoCode as an Agent runtime with your MiMo account or API key. |
+| [DeepSeekHarness](plugins/agent-runtime/dsh/) | Runs DeepSeek Harness as an Agent runtime with your DeepSeek API key. |
+| [MiMoCode](plugins/agent-runtime/mimocode/) | Runs Xiaomi MiMoCode as an Agent runtime with your MiMo account or API key. |
 
 ## Try your first plugin
 
 The Meeting Notes skill turns rough notes into decisions and action items. It needs no external account.
 
 1. **Fork** this repository. Open **Actions** in the fork and enable workflows. A fork of this public repository is public. Keep private code and credentials out of it.
-2. In your fork, give the market a name in [marketplace.json](marketplace.json). Copy a template into a folder named after its plugin ID.
+2. In your fork, give the market a name in [marketplace.json](marketplace.json). Copy a template into the category with the same name, in a folder named after its plugin ID.
 
    ```sh
-   cp -R templates/skill plugins/meeting-notes
-   git add marketplace.json plugins/meeting-notes
+   cp -R templates/skill plugins/skill/meeting-notes
+   git add marketplace.json plugins/skill/meeting-notes
    git commit -m "feat: publish the meeting notes skill"
    git push
    ```
@@ -40,13 +40,13 @@ The Meeting Notes skill turns rough notes into decisions and action items. It ne
 
 | I want to… | Start here | What to change |
 | --- | --- | --- |
-| Run a coding agent | [Runtime](templates/runtime/) | Name the agent's npm package, its ACP command and any required settings. See [DeepSeekHarness](plugins/dsh/) for an API key, or [MiMoCode](plugins/mimocode/) for browser sign-in. |
-| Connect a tool server | [MCP](templates/mcp/) | Replace the example HTTPS endpoint with a real MCP server. |
-| Work through a command-line tool | [CLI + Skill](templates/cli/) | List the required CLI in `requirements`, document its commands and declare the sign-in origin. |
+| Run a coding agent | [Runtime](templates/agent-runtime/) | Name the agent's npm package, its ACP command and any required settings. See [DeepSeekHarness](plugins/agent-runtime/dsh/) for an API key, or [MiMoCode](plugins/agent-runtime/mimocode/) for browser sign-in. |
+| Connect a tool server | [MCP](templates/mcp/) | Keep the hosted server and set its URL, or keep the local one and name its npm package. |
+| Work through a command-line tool | [CLI + Skill](templates/cli/) | List the required CLI in `requirements`, document its install command and usage and declare the sign-in origin. |
 | Teach an agent a workflow | [Skill](templates/skill/) | Edit the instructions in SKILL.md. |
-| Pair a private chat | [Channel](templates/channel/) | Bundle the adapter, declare its platforms and implement messaging and pairing. |
+| Pair a private chat | [Channel](templates/channel/) | Bundle the adapter, declare its platforms and bot token, and implement messaging and pairing. |
 
-The templates demonstrate package formats. Only the skill works as-is. The channel refuses pairing and sending until you implement the provider. Combine capabilities in a single package when useful.
+The templates demonstrate package formats. Only the skill works as-is. The channel refuses pairing and sending until you implement the provider. Combine capabilities in a single package when useful, and put it in the category of its main one.
 
 Check `platforms`, `requirements` and `npm_packages` before installing. The CLI
 template needs `project` on PATH. The channel example uses Node.js on macOS

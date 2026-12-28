@@ -2,7 +2,7 @@
 
 [English](CONTRIBUTING.md) · [简体中文](CONTRIBUTING.zh-CN.md) · [快速开始](README.zh-CN.md)
 
-选一个[模板](templates/)，把每个插件单独放在 `plugins/<id>/`，发布后保持 ID 稳定。向官方市场贡献插件请提交 PR，并把插件加进中英文 README 的表格。自己的 Fork 可以独立发布。
+选一个[模板](templates/)，把每个插件单独放在 `plugins/<category>/<id>/`，发布后保持 ID 稳定。分类与模板同名：`agent-runtime`、`mcp`、`cli`、`skill` 和 `channel`。组合了多种能力的插件放在主要能力所属的分类。分类只用于整理仓库，同一个 ID 在所有分类中只能出现一次。向官方市场贡献插件请提交 PR，并把插件加进中英文 README 的表格。自己的 Fork 可以独立发布。
 
 ## 本地构建与验证
 
@@ -38,7 +38,7 @@ python3 scripts/catalog.py
 
 ## 编写运行时插件
 
-运行时是通过 stdio 使用 [ACP](https://agentclientprotocol.com/) 1.0 协议的编程 Agent。完整示例：用 API 密钥见 [DeepSeekHarness](plugins/dsh/)，加上浏览器登录见 [MiMoCode](plugins/mimocode/)。设置插件时，Linger 会用到这些字段：
+运行时是通过 stdio 使用 [ACP](https://agentclientprotocol.com/) 1.0 协议的编程 Agent。完整示例：用 API 密钥见 [DeepSeekHarness](plugins/agent-runtime/dsh/)，加上浏览器登录见 [MiMoCode](plugins/agent-runtime/mimocode/)。设置插件时，Linger 会用到这些字段：
 
 | 字段 | 用户看到什么 |
 | --- | --- |
@@ -61,7 +61,7 @@ python3 scripts/catalog.py
 
 ## 编写连接器插件
 
-连接器是 [MCP](https://modelcontextprotocol.io/) 服务器。从 [MCP 模板](templates/mcp/) 开始，先确定用户如何登录：
+连接器是 [MCP](https://modelcontextprotocol.io/) 服务器。从 [MCP 模板](templates/mcp/) 开始。模板里有一个在线服务（`http`）和一个在用户电脑上运行的服务（`stdio`），删掉不需要的那个；没有服务用到密钥时，把 `allowed_env` 也删掉。在线服务要先确定用户如何登录：
 
 | 服务器情况 | 清单写法 |
 | --- | --- |
@@ -79,12 +79,13 @@ python3 scripts/catalog.py
 ```
 
 - `auth_env` 用到的密钥一律标为 `required`。用户保存密钥之前，Linger 不会连接服务器。如果服务器不填密钥也能用，就不要写 `auth_env`。
-- 服务器在用户电脑上运行时，把 `transport` 设为 `stdio`，用 `command`、`args` 和可选的 `npm_package` 代替 `url`。`allowed_env` 的值会作为环境变量传给它。
+- 服务器在用户电脑上运行时，把 `transport` 设为 `stdio`，用 `command`、`args` 和 `npm_package` 代替 `url`。和运行时一样，Linger 会替用户安装这个包。`allowed_env` 的值会作为环境变量传给它。
 
 ## 编写 CLI 插件
 
 CLI 插件是一个技能，告诉 Agent 该运行哪些命令。从 [CLI 模板](templates/cli/) 开始。`skills/` 下的目录名必须与 `SKILL.md` 中的 `name` 一致。
 
+- Linger 不会安装这个命令，`npm_package` 只用于运行时和 `stdio` 连接器。请像模板那样，在 `SKILL.md` 里写出完整的安装命令，并让 Agent 先征得用户同意再运行。
 - 写明如何检查命令是否已安装、是否已登录，以及没有时该怎么告诉用户。
 - 如果打开链接就能完成登录，在 `authorization.origins` 中填写登录页的来源，例如 `https://login.example.org`。最多 8 个，必须是 HTTPS，不带路径和端口。按模板的格式发送链接，聊天中才能直接打开。
 - 如果登录时需要输入内容或一次性验证码，不要写 `authorization`，让技能提示用户自己在终端运行登录命令。
@@ -108,7 +109,7 @@ CLI 插件是一个技能，告诉 Agent 该运行哪些命令。从 [CLI 模板
 
 ```sh
 echo '{"jsonrpc":"2.0","id":1,"method":"channel/pair","params":{"channel_id":"private","method":"pair","session":"s1"}}' \
-  | LINGER_CHANNEL_HOME="$(mktemp -d)" plugins/<id>/bin/channel.mjs
+  | LINGER_CHANNEL_HOME="$(mktemp -d)" plugins/channel/<id>/bin/channel.mjs
 ```
 
 未修改的模板会返回 `{"jsonrpc":"2.0","id":1,"result":{"state":"failed"}}`。

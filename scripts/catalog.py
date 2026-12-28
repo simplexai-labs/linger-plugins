@@ -11,6 +11,8 @@ from zipfile import ZipFile, ZipInfo
 
 ROOT = Path(__file__).resolve().parents[1]
 MIB = 1024 * 1024
+# Folders under plugins/, named like the template a package starts from.
+CATEGORIES = ("agent-runtime", "mcp", "cli", "skill", "channel")
 ID = re.compile(r"[a-z0-9][a-z0-9_-]{0,31}")
 VERSION = re.compile(r"(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}")
 
@@ -164,23 +166,39 @@ def catalog_bytes(catalog):
     return (json.dumps(catalog, indent=2, ensure_ascii=False) + "\n").encode()
 
 
+def entries(folder):
+    if folder.is_symlink() or not folder.is_dir():
+        raise ValueError(f"{folder}: expected a directory")
+    return [
+        p
+        for p in folder.iterdir()
+        if p.name not in (".gitkeep", ".DS_Store") or p.is_symlink() or not p.is_file()
+    ]
+
+
+def plugin_folders(source):
+    folders = {}
+    for category in entries(source):
+        if category.name not in CATEGORIES:
+            raise ValueError(
+                f"{category}: move packages to plugins/<category>/<id>/ under one of "
+                + ", ".join(CATEGORIES)
+            )
+        for folder in entries(category):
+            other = folders.setdefault(folder.name, folder)
+            if other != folder:
+                raise ValueError(f"{folder}: {other} already uses this plugin ID")
+    return [folders[name] for name in sorted(folders)]
+
+
 def build(root, output, revision):
     market = read_json(root / "marketplace.json")
-    source = root / "plugins"
-    if source.is_symlink():
-        raise ValueError("plugins/ cannot be a symbolic link")
     catalog = {
         "schema_version": 1,
         "name": label(market, "name"),
         "description": label(market, "description"),
         "release": f"catalog-{revision}",
-        "plugins": [
-            package(p, output)
-            for p in sorted(source.iterdir())
-            if p.name not in (".gitkeep", ".DS_Store")
-            or p.is_symlink()
-            or not p.is_file()
-        ],
+        "plugins": [package(p, output) for p in plugin_folders(root / "plugins")],
         "withdrawn": market.get("withdrawn", []),
     }
     withdrawal_keys(catalog)
