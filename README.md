@@ -17,7 +17,7 @@ Fork this one to run your own. GitHub Actions builds everything using the reposi
 | --- | --- |
 | [DeepSeekHarness](plugins/agent-runtime/dsh/) | Runs DeepSeek Harness as an Agent runtime with your DeepSeek API key. |
 | [MiMoCode](plugins/agent-runtime/mimocode/) | Runs Xiaomi MiMoCode as an Agent runtime with your MiMo account or API key. |
-| [WhatsApp](plugins/channel/whatsapp/) | Chats with Another Me in WhatsApp through an agent you create in the app. |
+| [WhatsApp](plugins/channel/whatsapp/) | Links WhatsApp with a QR code, so you can talk to Another Me in the chat with yourself. |
 
 ## Try your first plugin
 

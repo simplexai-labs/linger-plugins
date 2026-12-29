@@ -1,396 +1,316 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
-import { afterEach, beforeEach, mock, test } from "node:test";
-import { fileURLToPath } from "node:url";
+import { spawn } from "node:child_process";
+import { EventEmitter } from "node:events";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { createChannel } from "../bin/whatsapp.mjs";
 
-const OWNER = "user:50972923564215";
-// Larger than JavaScript can hold exactly.
-const START = 9007199254740993n;
+const ME = { id: "15551234567:7@s.whatsapp.net", lid: "99887766:7@lid" };
+const PEER = "15551234567@s.whatsapp.net";
 
-// Waiting moves a virtual clock, so minutes of backoff pass at once.
-beforeEach(() => mock.timers.enable({ apis: ["Date", "setInterval"] }));
-afterEach(() => mock.timers.reset());
-const sleep = async (ms) => mock.timers.tick(ms);
-
-// Answers like the developer manual describes. `faults` replace the next answers.
-class FakeWhatsApp {
-  entries = [];
-  requests = [];
-  faults = [];
-  head = START;
-
-  constructor(key = "secret-key") {
-    this.channel = createChannel(key, {
-      fetch: (url, init) => this.#answer(new URL(url), init),
-      sleep,
-    });
-  }
-
-  call(method, params) {
-    return this.channel[`channel/${method}`](params);
-  }
-
-  message(id, text, from = OWNER) {
-    this.add({ from, id, type: "text", text: { body: text } });
-  }
-
-  add(message) {
-    this.entries.push({ offset: this.head++, messages: [message] });
-  }
-
-  receipt(id) {
-    const status = { id, status: "read", recipient_id: OWNER };
-    this.entries.push({ offset: this.head++, statuses: [status] });
-  }
-
-  sent(path) {
-    return this.requests.filter((r) => r.path === path).map((r) => r.body);
-  }
-
-  async #answer(url, init) {
-    const { pathname: path, searchParams } = url;
-    assert.equal(url.origin, "https://api.whatsapp.com");
-    assert.equal(init.headers.authorization, "Bearer secret-key");
-    const body =
-      init.body instanceof FormData ? init.body : JSON.parse(init.body ?? "{}");
-    this.requests.push({
-      path: path.replace("/agent/v1", ""),
-      body,
-      at: Date.now(),
-    });
-    const fault = this.faults.shift();
-    if (fault instanceof Error) throw fault;
-    if (fault) return Response.json(fault.body ?? {}, fault);
-    switch (path) {
-      case "/agent/v1/updates":
-        return this.#updates(BigInt(searchParams.get("offset")));
-      case "/agent/v1/media":
-        return Response.json({ id: "media-1" });
-      case "/agent/v1/statuses":
-        return Response.json({ success: true });
-      default:
-        return Response.json({ messages: [{ id: "wamid.sent" }] });
-    }
-  }
-
-  #updates(offset) {
-    const batch = this.entries.filter((e) => e.offset >= offset).slice(0, 100);
-    if (batch.length === 0) return new Response(null, { status: 204 });
-    const value = {
-      messages: batch.flatMap((e) => e.messages ?? []),
-      statuses: batch.flatMap((e) => e.statuses ?? []),
+// Stands in for the Baileys socket. The test plays the part of WhatsApp.
+function setup(t) {
+  const home = mkdtempSync(join(tmpdir(), "whatsapp-test-"));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const fake = { home, sockets: [], sent: [], answer: {} };
+  function connect(config) {
+    const socket = {
+      config,
+      ev: new EventEmitter(),
+      ws: new EventEmitter(),
+      connect: async () => {},
+      async sendMessage(jid, content, { messageId: id }) {
+        if (fake.answer instanceof Error) throw fake.answer;
+        fake.sent.push({ jid, ...content });
+        if (fake.answer)
+          setImmediate(() =>
+            socket.ws.emit("CB:ack,class:message", {
+              attrs: { id, ...fake.answer },
+            }),
+          );
+      },
     };
-    const page = { entry: [{ changes: [{ value }] }], next_offset: 0 };
-    const next = batch.at(-1).offset + 1n;
-    return new Response(
-      JSON.stringify(page).replace('"next_offset":0', `"next_offset":${next}`),
-    );
+    fake.sockets.push(socket);
+    return socket;
   }
-}
-
-// Follows the cursor like Linger does.
-async function receiveAll(whatsapp, cursor) {
-  const texts = [];
-  for (;;) {
-    const result = await whatsapp.call("receive", { peer: OWNER, cursor });
-    if (result.state === "message") texts.push(result.text);
-    else if (!result.cursor) return { texts, cursor, state: result.state };
-    cursor = result.cursor ?? cursor;
-  }
-}
-
-function notice(result) {
-  assert.equal(result.state, "waiting");
-  const [component] = result.challenge.components;
-  assert.ok([...component.label].length <= 256);
-  assert.ok(component.translations.zh);
-  return component;
-}
-
-async function pairedAt(whatsapp) {
-  await whatsapp.call("pair", {});
-  whatsapp.message("wamid.first", "Hello");
-  const { cursor } = await whatsapp.call("pair", {});
-  return cursor;
-}
-
-test("pairs with the first new message and delivers it", async () => {
-  const whatsapp = new FakeWhatsApp();
-  assert.match(notice(await whatsapp.call("pair", {})).label, /send it a mess/);
-  whatsapp.message("wamid.1", "Hello");
-  const paired = await whatsapp.call("pair", {});
-  assert.equal(paired.state, "paired");
-  assert.equal(paired.peer, OWNER);
-  const { texts } = await receiveAll(whatsapp, paired.cursor);
-  assert.deepEqual(texts, ["Hello"]);
-});
-
-test("earlier messages neither pair nor reach Another Me", async () => {
-  const whatsapp = new FakeWhatsApp();
-  for (let i = 0; i < 150; i += 1) whatsapp.message(`wamid.old${i}`, "Old");
-  assert.match(notice(await whatsapp.call("pair", {})).label, /Checking/);
-  assert.match(notice(await whatsapp.call("pair", {})).label, /Checking/);
-  assert.match(notice(await whatsapp.call("pair", {})).label, /send it a mess/);
-  whatsapp.message("wamid.new", "New");
-  const { cursor } = await whatsapp.call("pair", {});
-  assert.deepEqual((await receiveAll(whatsapp, cursor)).texts, ["New"]);
-});
-
-test("pairing explains a rejected key and a missing connection", async () => {
-  for (const status of [400, 401]) {
-    const whatsapp = new FakeWhatsApp();
-    whatsapp.faults.push({ status });
-    const { label, tone } = notice(await whatsapp.call("pair", {}));
-    assert.match(label, /did not accept the API key/);
-    assert.equal(tone, "error");
-  }
-  const unusable = new FakeWhatsApp("two words");
-  assert.match(notice(await unusable.call("pair", {})).label, /API key/);
-  assert.equal(unusable.requests.length, 0);
-
-  const whatsapp = new FakeWhatsApp();
-  whatsapp.faults.push(new TypeError("fetch failed"));
-  assert.match(notice(await whatsapp.call("pair", {})).label, /cannot reach/);
-  assert.match(notice(await whatsapp.call("pair", {})).label, /send it a mess/);
-});
-
-test("a restarted process continues inside a batch", async () => {
-  const whatsapp = new FakeWhatsApp();
-  for (const n of [1, 2, 3]) whatsapp.message(`wamid.${n}`, `Message ${n}`);
-  const peer = OWNER;
-  const first = await whatsapp.call("receive", { peer, cursor: `${START}` });
-  assert.equal(first.external_id, "wamid.1");
-  // Linger repeats a call when it could not store the message.
-  const again = await whatsapp.call("receive", { peer, cursor: `${START}` });
-  assert.deepEqual(again, first);
-
-  const restarted = new FakeWhatsApp();
-  restarted.entries = whatsapp.entries;
-  const { texts, cursor } = await receiveAll(restarted, first.cursor);
-  assert.deepEqual(texts, ["Message 2", "Message 3"]);
-  assert.equal(cursor, `${START + 3n}`);
-
-  // WhatsApp can delete a message after it was marked as read.
-  const deleted = new FakeWhatsApp();
-  deleted.entries = whatsapp.entries.slice(1);
-  assert.deepEqual((await receiveAll(deleted, first.cursor)).texts, texts);
-});
-
-test("skips receipts, reactions and other senders", async () => {
-  const whatsapp = new FakeWhatsApp();
-  whatsapp.receipt("wamid.sent");
-  whatsapp.message("wamid.1", "From someone else", "user:1");
-  const reaction = { message_id: "wamid.sent", emoji: "\u{1f44d}" };
-  whatsapp.add({ from: OWNER, id: "wamid.2", type: "reaction", reaction });
-  const { texts, cursor } = await receiveAll(whatsapp, `${START}`);
-  assert.deepEqual(texts, []);
-  assert.equal(cursor, `${START + 3n}`);
-});
-
-test("names an attachment that it cannot deliver", async () => {
-  const whatsapp = new FakeWhatsApp();
-  const add = (type, media) =>
-    whatsapp.add({ from: OWNER, id: `wamid.${type}`, type, [type]: media });
-  add("image", { id: "1", caption: "Look at this" });
-  add("audio", { id: "2", voice: true });
-  add("document", { id: "3", filename: "report.pdf" });
-  const { texts } = await receiveAll(whatsapp, `${START}`);
-  const rest = "not received. This channel receives text only.]";
-  assert.deepEqual(texts, [
-    `[WhatsApp image ${rest}\nLook at this`,
-    `[WhatsApp voice message ${rest}`,
-    `[WhatsApp document "report.pdf" ${rest}`,
-  ]);
-});
-
-test("rides out a short outage and reports a long one", async () => {
-  const whatsapp = new FakeWhatsApp();
-  const receive = async () =>
-    (await whatsapp.call("receive", { peer: OWNER, cursor: `${START}` })).state;
-  // Nothing worked yet, so do not let Linger show a connection.
-  whatsapp.faults = [new TypeError("fetch failed")];
-  assert.equal(await receive(), "failed");
-  assert.equal(await receive(), "idle");
-
-  const outage = [409, 429, 500, 502].map((status) => ({ status }));
-  whatsapp.faults = outage;
-  while (whatsapp.faults.length) assert.equal(await receive(), "idle");
-  whatsapp.message("wamid.1", "Back");
-  while ((await receive()) === "idle");
-  assert.equal(whatsapp.faults.length, 0);
-
-  whatsapp.entries = [];
-  whatsapp.faults = Array(10).fill(new TypeError("fetch failed"));
-  const started = Date.now();
-  const cursor = `${START + 1n}`;
-  let state = "idle";
-  while (state === "idle")
-    ({ state } = await whatsapp.call("receive", { peer: OWNER, cursor }));
-  assert.equal(state, "failed");
-  const seconds = (Date.now() - started) / 1000;
-  assert.ok(seconds > 60 && seconds < 180, `${seconds} seconds`);
-});
-
-test("reports a key that stops working", async () => {
-  const whatsapp = new FakeWhatsApp();
-  const cursor = await pairedAt(whatsapp);
-  whatsapp.faults = [{ status: 400 }];
-  const result = await whatsapp.call("receive", { peer: OWNER, cursor });
-  assert.deepEqual(result, { state: "failed" });
-});
-
-test("stays within the request limits", async () => {
-  const whatsapp = new FakeWhatsApp();
-  const params = { peer: OWNER, cursor: `${START}`, text: "Hi" };
-  const repeat = async (method, state) => {
-    for (let i = 0; i < 40; i += 1) {
-      const started = Date.now();
-      assert.deepEqual(await whatsapp.call(method, params), { state });
-      // Linger stops the program after 18 seconds.
-      assert.ok(Date.now() - started < 12_500);
-    }
-  };
-  await repeat("receive", "idle");
-  await repeat("send", "sent");
-  const busiestMinute = (path) => {
-    const times = whatsapp.requests.filter((r) => r.path === path);
-    const during = ({ at }) =>
-      times.filter((r) => r.at >= at && r.at < at + 60_000).length;
-    return Math.max(...times.map(during));
-  };
-  assert.ok(busiestMinute("/updates") <= 15);
-  assert.ok(busiestMinute("/messages") <= 12);
-});
-
-test("sends text and reports what happened to it", async () => {
-  const send = async (...faults) => {
-    const whatsapp = new FakeWhatsApp();
-    whatsapp.faults = faults;
-    const { state } = await whatsapp.call("send", { peer: OWNER, text: "Hi" });
-    return { state, bodies: whatsapp.sent("/messages") };
-  };
-  const { state, bodies } = await send();
-  assert.equal(state, "sent");
-  assert.deepEqual(bodies, [
-    {
-      messaging_product: "whatsapp",
-      to: OWNER,
-      type: "text",
-      text: { body: "Hi" },
-    },
-  ]);
-  const notAccepted = { status: 503, body: { error: { code: 131016 } } };
-  const retried = await send({ status: 429 }, notAccepted);
-  assert.deepEqual([retried.state, retried.bodies.length], ["sent", 3]);
-  const limited = await send(...Array(20).fill({ status: 429 }));
-  assert.equal(limited.state, "rejected");
-  // Sending again could deliver these twice.
-  for (const fault of [
-    { status: 500 },
-    { status: 503 },
-    new TypeError("reset"),
-  ]) {
-    const result = await send(fault);
-    assert.deepEqual([result.state, result.bodies.length], ["unknown", 1]);
-  }
-  assert.equal((await send({ status: 403 })).state, "rejected");
-  // A Wi-Fi sign-in page also answers 200.
-  assert.equal((await send({ status: 200 })).state, "unknown");
-});
-
-test("sends images as images and everything else as documents", async () => {
-  const whatsapp = new FakeWhatsApp();
-  const media = async (filename, media_type) => {
-    const data_base64 = Buffer.from("bytes").toString("base64");
-    const params = { peer: OWNER, filename, media_type, data_base64 };
-    assert.deepEqual(await whatsapp.call("send_media", params), {
-      state: "sent",
+  fake.start = () =>
+    createChannel(home, {
+      connect,
+      webVersion: async () => ({ version: [2, 3000, 1] }),
     });
-    const form = whatsapp.sent("/media").at(-1);
-    assert.equal(form.get("messaging_product"), "whatsapp");
-    assert.equal(await form.get("file").text(), "bytes");
-    assert.equal(form.get("file").name, filename);
-    const { type, [type]: payload } = whatsapp.sent("/messages").at(-1);
-    return [form.get("type"), type, payload];
+  fake.update = (update) =>
+    fake.sockets.at(-1).ev.emit("connection.update", update);
+  fake.close = (statusCode) =>
+    fake.update({
+      connection: "close",
+      lastDisconnect: { error: { output: { statusCode } } },
+    });
+  fake.link = () => {
+    const { config, ev } = fake.sockets.at(-1);
+    config.auth.creds.me = ME;
+    ev.emit("creds.update", {});
+    fake.update({ connection: "open" });
   };
-  const id = "media-1";
-  assert.deepEqual(await media("a.png", "image/png"), [
-    "image/png",
-    "image",
-    { id },
-  ]);
-  assert.deepEqual(await media("a.txt", "Text/Plain; charset=utf-8"), [
-    "text/plain",
-    "document",
-    { id, filename: "a.txt" },
-  ]);
-  for (const [name, mime] of [
-    ["a.webp", "image/webp"],
-    ["a.md", "text/markdown"],
-  ])
-    assert.deepEqual(await media(name, mime), [
-      "application/octet-stream",
-      "document",
-      { id, filename: name },
-    ]);
+  fake.message = (id, message, key = {}) =>
+    fake.sockets.at(-1).ev.emit("messages.upsert", {
+      type: "notify",
+      messages: [
+        { key: { id, fromMe: true, remoteJid: PEER, ...key }, message },
+      ],
+    });
+  fake.say = (id, text, key) => fake.message(id, { conversation: text }, key);
+  return fake;
+}
 
-  whatsapp.faults = [{ status: 400 }];
-  const params = { peer: OWNER, filename: "a.png", data_base64: "" };
-  const before = whatsapp.sent("/messages").length;
-  assert.deepEqual(await whatsapp.call("send_media", params), {
-    state: "rejected",
+const pair = (channel) => channel["channel/pair"]({});
+const receive = (channel, cursor) =>
+  channel["channel/receive"]({ peer: PEER, cursor });
+const send = (channel, text = "Hi") =>
+  channel["channel/send"]({ peer: PEER, text });
+
+async function paired(t) {
+  const fake = setup(t);
+  const channel = fake.start();
+  await pair(channel);
+  fake.link();
+  assert.equal((await pair(channel)).state, "paired");
+  return { fake, channel };
+}
+
+test("shows a code, renews it and pairs after the scan", async (t) => {
+  const fake = setup(t);
+  const channel = fake.start();
+  const view = async () => (await pair(channel)).challenge.components;
+
+  assert.match((await view())[0].label, /^Connecting/);
+  fake.update({ qr: "code-1" });
+  const [qr, help] = await view();
+  assert.deepEqual(qr, { type: "qr", value: "code-1" });
+  assert.match(help.label, /Linked devices/);
+  assert.ok(help.translations.zh);
+  assert.ok([...help.label].length <= 256);
+  fake.update({ qr: "code-2" });
+  assert.equal((await view())[0].value, "code-2");
+
+  fake.close(515);
+  assert.match((await view())[0].label, /^Connecting/);
+  fake.link();
+  assert.deepEqual(await pair(channel), {
+    state: "paired",
+    peer: PEER,
+    cursor: "0",
   });
-  assert.equal(whatsapp.sent("/messages").length, before);
+  assert.ok(existsSync(join(fake.home, "session", "creds.json")));
+  assert.equal(fake.sockets.length, 1);
 });
 
-test("keeps the typing indicator until the reply", async () => {
-  const whatsapp = new FakeWhatsApp();
-  const typing = (active) => whatsapp.call("typing", { peer: OWNER, active });
-  assert.deepEqual(await typing(true), { state: "rejected" });
-  await receiveAll(whatsapp, await pairedAt(whatsapp));
+test("explains why pairing does not work", async (t) => {
+  const label = async (act) => {
+    const fake = setup(t);
+    const channel = fake.start();
+    await pair(channel);
+    act(fake);
+    const [part, ...rest] = (await pair(channel)).challenge.components;
+    assert.deepEqual(rest, []);
+    assert.equal(part.tone, "error");
+    return part.label;
+  };
+  assert.match(await label((fake) => fake.close(408)), /cannot reach/);
+  assert.match(await label((fake) => fake.close(401)), /refused/);
+  assert.match(
+    await label((fake) => {
+      fake.update({ qr: "code" });
+      fake.sockets[0].ws.emit("CB:notification", {
+        attrs: { type: "passkey_prologue_request" },
+      });
+    }),
+    /passkey/,
+  );
+});
 
-  assert.deepEqual(await typing(true), { state: "sent" });
-  assert.deepEqual(whatsapp.sent("/statuses"), [
+test("reads only the chat with yourself", async (t) => {
+  const { fake, channel } = await paired(t);
+  const { shouldIgnoreJid, shouldSyncHistoryMessage, emitOwnEvents } =
+    fake.sockets[0].config;
+  for (const own of [PEER, ME.id, "99887766@lid"])
+    assert.equal(shouldIgnoreJid(own), false);
+  for (const other of [
+    "15557654321@s.whatsapp.net",
+    "120363000000000000@g.us",
+    "status@broadcast",
+  ])
+    assert.equal(shouldIgnoreJid(other), true);
+  assert.equal(shouldSyncHistoryMessage({}), false);
+  assert.equal(emitOwnEvents, false);
+
+  fake.say("1", "To a friend", { remoteJid: "15557654321@s.whatsapp.net" });
+  fake.say("2", "From a friend", { fromMe: false });
+  fake.say("3", "To myself", { remoteJid: "99887766@lid" });
+  assert.deepEqual(await receive(channel, "0"), {
+    state: "message",
+    peer: PEER,
+    external_id: "3",
+    text: "To myself",
+    cursor: "1",
+  });
+});
+
+test("names what it cannot receive and skips reactions", async (t) => {
+  const { fake, channel } = await paired(t);
+  fake.message("1", { reactionMessage: { text: "x" } });
+  fake.message("2", { protocolMessage: { type: 0 } });
+  fake.message("3", { extendedTextMessage: { text: "With a link" } });
+  fake.message("4", { audioMessage: { ptt: true } });
+  fake.message("5", {
+    documentWithCaptionMessage: {
+      message: { documentMessage: { fileName: "a.pdf", caption: "Read this" } },
+    },
+  });
+  const texts = [];
+  for (let cursor = "0"; texts.length < 3; ) {
+    const message = await receive(channel, cursor);
+    texts.push(message.text);
+    cursor = message.cursor;
+  }
+  assert.deepEqual(texts, [
+    "With a link",
+    "[WhatsApp voice message not received. This channel receives text only.]",
+    '[WhatsApp file "a.pdf" not received. This channel receives text only.]\nRead this',
+  ]);
+});
+
+test("keeps messages until Linger confirms them", async (t) => {
+  const { fake, channel } = await paired(t);
+  fake.say("1", "One");
+  fake.say("2", "Two");
+  fake.say("2", "Two");
+  assert.equal((await receive(channel, "0")).text, "One");
+
+  // Linger stops the program without a warning and starts it again.
+  const restarted = fake.start();
+  assert.equal((await receive(restarted, "0")).text, "One");
+  const second = await receive(restarted, "1");
+  assert.equal(second.text, "Two");
+
+  const waiting = receive(restarted, second.cursor);
+  await delay(20);
+  fake.say("3", "Three");
+  assert.equal((await waiting).cursor, "3");
+});
+
+test("reports a removed device and does not sign in again", async (t) => {
+  const { fake, channel } = await paired(t);
+  const waiting = receive(channel, "0");
+  await delay(20);
+  fake.close(401);
+  assert.deepEqual(await waiting, { state: "failed" });
+  while (existsSync(join(fake.home, "session"))) await delay(5);
+
+  assert.deepEqual(await receive(fake.start(), "0"), { state: "failed" });
+  assert.equal(fake.sockets.length, 1);
+});
+
+test("rides out a short outage and reports a long one", async (t) => {
+  t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort());
+  const { fake, channel } = await paired(t);
+  assert.deepEqual(await receive(channel, "0"), { state: "idle" });
+  fake.close(428);
+  assert.deepEqual(await receive(channel, "0"), { state: "idle" });
+  t.mock.timers.enable({ apis: ["Date"], now: Date.now() + 61_000 });
+  fake.close(408);
+  assert.deepEqual(await receive(channel, "0"), { state: "failed" });
+  fake.update({ connection: "open" });
+  assert.deepEqual(await receive(channel, "0"), { state: "idle" });
+
+  // A new process has to connect first.
+  assert.deepEqual(await receive(fake.start(), "0"), { state: "failed" });
+});
+
+test("reconnects with growing pauses", async (t) => {
+  const { fake } = await paired(t);
+  const { reconnect } = fake.sockets[0].config;
+  assert.equal(reconnect({ statusCode: 515, attempt: 1 }), 0);
+  assert.deepEqual(
+    [1, 2, 3, 6, 50].map((attempt) => reconnect({ statusCode: 408, attempt })),
+    [1_000, 2_000, 4_000, 30_000, 30_000],
+  );
+  assert.equal(reconnect({ statusCode: 401, attempt: 1 }), false);
+});
+
+test("reports what happened to a reply", async (t) => {
+  const { fake, channel } = await paired(t);
+  assert.deepEqual(await send(channel), { state: "sent" });
+  assert.deepEqual(fake.sent, [
+    { jid: PEER, text: "*Another Me*\nHi", linkPreview: null },
+  ]);
+  fake.answer = { error: "479" };
+  assert.deepEqual(await send(channel), { state: "rejected" });
+  fake.answer = new Error("Connection Closed");
+  assert.deepEqual(await send(channel), { state: "unknown" });
+
+  t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort());
+  fake.answer = {};
+  fake.close(428);
+  const before = fake.sent.length;
+  assert.deepEqual(await send(channel), { state: "rejected" });
+  assert.equal(fake.sent.length, before);
+});
+
+test("sends images and files", async (t) => {
+  const { fake, channel } = await paired(t);
+  const media = (media_type, filename) =>
+    channel["channel/send_media"]({
+      peer: PEER,
+      filename,
+      media_type,
+      data_base64: Buffer.from("data").toString("base64"),
+    });
+  assert.deepEqual(await media("image/png", "a.png"), { state: "sent" });
+  assert.deepEqual(await media("image/svg+xml", "b.svg"), { state: "sent" });
+  assert.deepEqual(await media("", "c.bin"), { state: "sent" });
+  const data = Buffer.from("data");
+  assert.deepEqual(fake.sent, [
+    { jid: PEER, image: data, mimetype: "image/png" },
+    { jid: PEER, document: data, mimetype: "image/svg+xml", fileName: "b.svg" },
     {
-      messaging_product: "whatsapp",
-      status: "read",
-      message_id: "wamid.first",
-      typing_indicator: { type: "text" },
+      jid: PEER,
+      document: data,
+      mimetype: "application/octet-stream",
+      fileName: "c.bin",
     },
   ]);
-  mock.timers.tick(20_000);
-  assert.equal(whatsapp.sent("/statuses").length, 2);
-  assert.deepEqual(await typing(false), { state: "sent" });
-  mock.timers.tick(60_000);
-  assert.equal(whatsapp.sent("/statuses").length, 2);
-
-  // An unanswered message must not show typing forever.
-  await typing(true);
-  mock.timers.tick(600_000);
-  assert.equal(whatsapp.sent("/statuses").length, 3 + 6);
 });
 
-test("the program speaks JSON-RPC over stdio", () => {
-  const program = fileURLToPath(new URL("../bin/channel.mjs", import.meta.url));
-  const lines = [
-    "{",
-    '{"id":1,"method":"toString"}',
-    // No key, so this does not contact WhatsApp.
-    '{"id":2,"method":"channel/pair","params":{}}',
-  ];
-  const { stdout, stderr, status } = spawnSync(program, {
-    encoding: "utf8",
+test("the program speaks JSON-RPC and stops with Linger", async (t) => {
+  const { home } = setup(t);
+  const child = spawn(new URL("../bin/channel.mjs", import.meta.url).pathname, {
     // Node.js does not support this proxy type.
-    env: { PATH: process.env.PATH, HTTPS_PROXY: "socks5h://127.0.0.1:9" },
-    input: `${lines.join("\n")}\n`,
+    env: {
+      PATH: process.env.PATH,
+      LINGER_CHANNEL_HOME: home,
+      HTTPS_PROXY: "socks5h://127.0.0.1:9",
+    },
+    stdio: ["pipe", "pipe", "inherit"],
   });
-  assert.equal(status, 0);
-  assert.equal(stderr, "");
-  const [invalid, unknown, pair] = stdout.trim().split("\n").map(JSON.parse);
-  assert.equal(invalid.error.code, -32603);
-  assert.deepEqual([unknown.id, unknown.error.code], [1, -32601]);
-  assert.equal(pair.id, 2);
-  assert.match(notice(pair.result).label, /API key/);
+  t.after(() => child.kill());
+  let output = "";
+  child.stdout.on("data", (data) => (output += data));
+  // Nothing was paired in this folder, so the program must not connect.
+  child.stdin.write(
+    '{"jsonrpc":"2.0","id":1,"method":"channel/receive","params":{"cursor":"0"}}\n' +
+      '{"jsonrpc":"2.0","id":2,"method":"channel/other"}\nnot json\n',
+  );
+  while (output.split("\n").length < 4) await delay(20);
+  const answers = output.trim().split("\n").map(JSON.parse);
+  assert.deepEqual(answers.find(({ id }) => id === 1).result, {
+    state: "failed",
+  });
+  assert.equal(answers.find(({ id }) => id === 2).error.code, -32601);
+  assert.equal(answers.find(({ id }) => id === null).error.code, -32603);
+  child.stdin.end();
+  assert.equal(await new Promise((r) => child.on("exit", r)), 0);
 });
