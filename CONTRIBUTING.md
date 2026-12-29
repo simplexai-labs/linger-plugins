@@ -181,7 +181,15 @@ bundled library and tests. Fill in three handlers:
   with the next `cursor` if you skipped something.
 - `allowed_env` values, such as a bot token, arrive as environment variables. The
   program may stop between calls, so keep its state in the `LINGER_CHANNEL_HOME` folder.
+- `channel/pair` can have a `language`, such as `en` or `zh-CN`. Use it for text your
+  plugin sends to the provider itself, such as a greeting. An older Linger does not send it.
 - `node_modules` cannot ship. Bundle npm dependencies into the file under `bin/`.
+- If the provider can end a login, also handle `channel/disconnect`. Linger calls it
+  before it deletes the login, when the owner disconnects, connects again or gives up on
+  pairing. End the login at the provider and return `{"state":"stopped"}`. Linger deletes
+  its copy anyway.
+- After an update, the new version gets the `LINGER_CHANNEL_HOME` folder of the old one.
+  Keep reading what earlier versions saved there, or the owner has to connect again.
 
 Make the file executable with `chmod +x`, then try a handler without Linger by sending one request:
 

@@ -1,6 +1,6 @@
 # WhatsApp for Linger
 
-Give your Another Me its own WhatsApp number. Enter your own number, scan one QR code with the separate number, then chat with Another Me from your own WhatsApp, as you would with anyone else. There is no API key.
+Give your Another Me its own WhatsApp number. Scan one QR code with the separate number, enter your own number, then chat with Another Me from your own WhatsApp, as you would with anyone else. There is no API key.
 
 The plugin links this Computer to the separate account the way WhatsApp Web does, with the open-source library [Baileys](https://github.com/WhiskeySockets/Baileys).
 
@@ -16,8 +16,8 @@ The plugin links this Computer to the separate account the way WhatsApp Web does
 ## Set up
 
 1. In Linger, open **Settings → Plugins** and add WhatsApp. Turn on **Allow unverified local plugins** if it is off, then enable the plugin.
-2. Open **Settings → Channels**, turn on WhatsApp and enter **your own** WhatsApp number with its country code, such as `+1 555 123 4567`.
-3. Linger shows a QR code. In the WhatsApp account **with the separate number**, open **Linked devices**, tap **Link a device** and scan the code.
+2. Open **Settings → Channels** and turn on WhatsApp. Linger shows a QR code. In the WhatsApp account **with the separate number**, open **Linked devices**, tap **Link a device** and scan the code.
+3. Enter **your own** WhatsApp number with its country code, such as `+1 555 123 4567`.
 4. Another Me sends you a message in WhatsApp. Continue in that chat.
 
 ## What works
@@ -56,7 +56,7 @@ The plugin links this Computer to the separate account the way WhatsApp Web does
 
 ## Remove
 
-Disconnect WhatsApp in **Settings → Channels**. This deletes the saved login. Then open **Linked devices** in the separate account, tap Linger and log it out. You can uninstall the plugin in **Settings → Plugins**.
+Disconnect WhatsApp in **Settings → Channels**. This deletes the saved login and removes Linger from the account's **Linked devices**. If Linger is still listed there, because this Computer was offline or your Linger version is older, tap it and log it out. Then you can uninstall the plugin in **Settings → Plugins**. Uninstalling alone does not log it out.
 
 ## About this package
 

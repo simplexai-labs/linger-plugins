@@ -33,6 +33,7 @@ function setup(t) {
     sent: [],
     read: [],
     shown: [],
+    logouts: 0,
     answer: {},
   };
   function connect(config) {
@@ -63,6 +64,9 @@ function setup(t) {
       },
       async sendPresenceUpdate(...presence) {
         fake.shown.push(presence);
+      },
+      async logout() {
+        fake.logouts += 1;
       },
     };
     fake.sockets.push(socket);
@@ -107,18 +111,30 @@ const send = (channel, text = "Hi") =>
 async function paired(t) {
   const fake = setup(t);
   const channel = fake.start();
-  await pair(channel, PEER);
+  await pair(channel);
   fake.link();
-  assert.equal((await pair(channel)).state, "paired");
+  assert.equal((await pair(channel, PEER)).state, "paired");
   fake.sent.length = 0;
   return { fake, channel };
 }
 
-test("asks for the owner's number, then needs one scan", async (t) => {
+test("needs one scan, then asks for the owner's number", async (t) => {
   const fake = setup(t);
   const channel = fake.start();
 
-  const [intro, input] = await view(channel);
+  assert.match((await view(channel))[0].label, /^Connecting/);
+  fake.update({ qr: "code-1" });
+  const [qr, scan] = await view(channel);
+  assert.deepEqual(qr, { type: "qr", value: "code-1" });
+  assert.match(scan.label, /Linked devices/);
+  fake.update({ qr: "code-2" });
+  assert.equal((await view(channel))[0].value, "code-2");
+
+  // WhatsApp names the account, then asks for a new connection.
+  fake.sockets[0].config.auth.creds.me = ME;
+  fake.close(515);
+  const [linked, intro, input] = await view(channel);
+  assert.equal(linked.value, "+15551234567");
   assert.match(intro.label, /number you use yourself/);
   assert.equal(input.type, "input");
   for (const wrong of ["13800138000", "+0 123", "+1 555", "hello"]) {
@@ -126,18 +142,7 @@ test("asks for the owner's number, then needs one scan", async (t) => {
     assert.match(problem.label, /country code/);
     assert.deepEqual(again, input);
   }
-  assert.equal(fake.sockets.length, 0);
-
   assert.match((await view(channel, "+1 (555) 765-4321"))[0].label, /^Conn/);
-  fake.update({ qr: "code-1" });
-  const [qr, scan] = await view(channel);
-  assert.deepEqual(qr, { type: "qr", value: "code-1" });
-  assert.match(scan.label, /Linked devices/);
-  assert.equal(scan.value, PEER);
-  fake.update({ qr: "code-2" });
-  assert.equal((await view(channel))[0].value, "code-2");
-  fake.close(515);
-  assert.match((await view(channel))[0].label, /^Connecting/);
   assert.equal(fake.sent.length, 0);
 
   fake.link();
@@ -154,14 +159,35 @@ test("asks for the owner's number, then needs one scan", async (t) => {
   assert.match(fake.sent[0].text, /^Connected/);
   assert.ok(existsSync(join(fake.home, "session", "creds.json")));
   assert.equal(fake.sockets.length, 1);
+  for (const part of [scan, linked, intro, input]) {
+    assert.ok(part.translations.zh);
+    assert.ok([...part.label].length <= 256, part.label);
+  }
+});
+
+test("greets in the owner's language, or in both when Linger is older", async (t) => {
+  for (const [language, expected] of [
+    ["en", /^Connected[^\n]*$/],
+    ["zh-CN", /^已连接[^\n]*$/],
+    ["fr", /^Connected[^\n]*$/],
+    [undefined, /^Connected.*\n已连接/],
+  ]) {
+    const fake = setup(t);
+    const channel = fake.start();
+    await channel["channel/pair"]({ language });
+    fake.link();
+    await channel["channel/pair"]({ verify_code: PEER, language });
+    assert.equal(fake.sent.length, 1);
+    assert.match(fake.sent[0].text, expected);
+  }
 });
 
 test("asks again for a number that cannot be the owner's", async (t) => {
   const fake = setup(t);
   let channel = fake.start();
-  await pair(channel, "+1 555 123 4567");
+  await pair(channel);
   fake.link();
-  const [linked, input] = await view(channel);
+  const [linked, input] = await view(channel, "+1 555 123 4567");
   assert.match(linked.label, /number you just linked/);
   assert.equal(input.type, "input");
   const [unknown] = await view(channel, "0044 20 7946 0000");
@@ -170,7 +196,7 @@ test("asks again for a number that cannot be the owner's", async (t) => {
 
   // Linger can stop the program while it waits for an answer.
   channel = fake.start();
-  assert.equal((await view(channel))[1].type, "input");
+  assert.equal((await view(channel))[2].type, "input");
   await pair(channel, "\uff0b15557654321");
   fake.update({ connection: "open" });
   assert.equal((await pair(channel)).peer, PEER);
@@ -183,12 +209,12 @@ test("asks again for a number that cannot be the owner's", async (t) => {
 test("tries again when the connection drops while pairing", async (t) => {
   const fake = setup(t);
   const channel = fake.start();
-  await pair(channel, PEER);
+  await pair(channel);
   fake.sockets[0].onWhatsApp = async () => {
     throw new Error("Connection Closed");
   };
   fake.link();
-  assert.match((await view(channel))[0].label, /^Connecting/);
+  assert.match((await view(channel, PEER))[0].label, /^Connecting/);
   fake.sockets[0].onWhatsApp = async () => [
     { jid: OWNER.remoteJidAlt, exists: true },
   ];
@@ -199,7 +225,7 @@ test("explains why pairing does not work", async (t) => {
   const label = async (act) => {
     const fake = setup(t);
     const channel = fake.start();
-    await pair(channel, PEER);
+    await pair(channel);
     act(fake);
     const [part, ...rest] = (await pair(channel)).challenge.components;
     assert.deepEqual(rest, []);
@@ -424,6 +450,42 @@ test("reports a removed device and does not sign in again", async (t) => {
 
   assert.deepEqual(await receive(fake.start(), "0"), { state: "failed" });
   assert.equal(fake.sockets.length, 1);
+});
+
+test("signs out of WhatsApp when the owner disconnects", async (t) => {
+  const { fake } = await paired(t);
+  const disconnect = (channel) => channel["channel/disconnect"]({});
+
+  // Linger stops the program before it asks to sign out.
+  const signingOut = disconnect(fake.start());
+  while (fake.sockets.length < 2) await delay(5);
+  assert.equal(fake.logouts, 0);
+  fake.update({ connection: "open" });
+  assert.deepEqual(await signingOut, { state: "stopped" });
+  assert.equal(fake.logouts, 1);
+
+  // The phone may have removed the device already, or be out of reach.
+  const removed = disconnect(fake.start());
+  while (fake.sockets.length < 3) await delay(5);
+  fake.close(401);
+  assert.deepEqual(await removed, { state: "stopped" });
+  t.mock.method(AbortSignal, "timeout", () => AbortSignal.abort());
+  assert.deepEqual(await disconnect(fake.start()), { state: "stopped" });
+  assert.equal(fake.logouts, 1);
+});
+
+test("signs out when the owner stops after the scan", async (t) => {
+  const fake = setup(t);
+  const channel = fake.start();
+  await pair(channel);
+  // Nothing is linked before the scan.
+  await channel["channel/disconnect"]({});
+  assert.equal(fake.logouts, 0);
+  fake.link();
+  assert.equal((await view(channel))[2].type, "input");
+  await channel["channel/disconnect"]({});
+  assert.equal(fake.logouts, 1);
+  while (!existsSync(join(fake.home, "session", "creds.json"))) await delay(5);
 });
 
 test("rides out a short outage and reports a long one", async (t) => {

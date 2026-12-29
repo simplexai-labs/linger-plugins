@@ -39,10 +39,20 @@ const TYPING_LIMIT_MS = 5 * 60_000;
 const MAX_MEDIA_BYTES = 1024 * 1024;
 const DOWNLOAD_ATTEMPTS = 3;
 
-const INTRO = notice(
+const SCAN = notice(
   "info",
-  "Step 1 of 2: enter the WhatsApp number you use yourself. Another Me has a separate number, which you link in the next step.",
-  "第 1 步，共 2 步：填写你自己平时用的 WhatsApp 号码。Another Me 使用另一个号码，下一步再扫码关联。",
+  "Step 1 of 2: in WhatsApp on Another Me's separate number, open Linked devices, tap Link a device and scan this code. Do not scan it with your own number.",
+  "第 1 步，共 2 步：在 Another Me 专用号码的 WhatsApp 中，打开“已关联的设备”，点按“关联设备”，然后扫描此二维码。不要用你自己的号码扫码。",
+);
+const LINKED = notice(
+  "info",
+  "Linked. This is Another Me's number:",
+  "关联成功。这是 Another Me 的号码：",
+);
+const OWN_NUMBER = notice(
+  "info",
+  "Step 2 of 2: enter the WhatsApp number you use yourself. Another Me will answer only that number.",
+  "第 2 步，共 2 步：填写你自己平时用的 WhatsApp 号码。Another Me 只会回复你填写的号码。",
 );
 const ASK_NUMBER = {
   type: "input",
@@ -64,14 +74,10 @@ const LINKED_NUMBER = notice(
   "This is the number you just linked for Another Me. Enter your own number. If you linked your own number by mistake, close this window, log out Linger under Linked devices in WhatsApp and start again.",
   "这是你刚刚为 Another Me 关联的号码。请输入你自己的号码。如果你误关联了自己的号码，请关闭此窗口，在 WhatsApp 的“已关联的设备”中退出 Linger，然后重新开始。",
 );
-const SCAN = notice(
-  "info",
-  "Step 2 of 2: in WhatsApp on Another Me's number, open Linked devices, tap Link a device and scan this code. Another Me will answer only this number:",
-  "第 2 步，共 2 步：在 Another Me 那个号码的 WhatsApp 中，打开“已关联的设备”，点按“关联设备”，然后扫描此二维码。Another Me 只会回复这个号码：",
-);
-// The plugin does not know the owner's language.
-const GREETING =
-  "Connected. You can chat with Another Me here.\n已连接，你可以在这里和 Another Me 聊天。";
+const GREETING = {
+  en: "Connected. You can chat with Another Me here.",
+  zh: "已连接，你可以在这里和 Another Me 聊天。",
+};
 const CONNECTING = notice(
   "info",
   "Connecting to WhatsApp…",
@@ -357,17 +363,18 @@ export function createChannel(
 
   function pairingView() {
     if (failure) return [failure];
-    if (!number) return [problem ?? INTRO, ASK_NUMBER];
-    if (qr)
-      return [
-        { type: "qr", value: qr },
-        { ...SCAN, value: number },
-      ];
+    if (creds.me && !number)
+      return problem
+        ? [problem, ASK_NUMBER]
+        : [{ ...LINKED, value: account() }, OWN_NUMBER, ASK_NUMBER];
+    if (qr) return [{ type: "qr", value: qr }, SCAN];
     return [unreachable ? OFFLINE : CONNECTING];
   }
 
+  const account = () => `+${jidNormalizedUser(creds.me.id).split("@")[0]}`;
+
   // Finds the owner and says hello, so that the chat appears on their phone.
-  async function greet() {
+  async function greet(language) {
     const [account] = await socket.onWhatsApp(number);
     if (!account?.exists) return askAgain(UNKNOWN_NUMBER);
     const { lidMapping } = socket.signalRepository;
@@ -376,7 +383,11 @@ export function createChannel(
       .map((jid) => jidNormalizedUser(jid));
     if (jids.includes(jidNormalizedUser(creds.me.id)))
       return askAgain(LINKED_NUMBER);
-    await deliver(jids[0], { text: GREETING, linkPreview: null });
+    // An older Linger does not say which language the owner reads.
+    const text = language
+      ? (GREETING[language.split("-")[0]] ?? GREETING.en)
+      : Object.values(GREETING).join("\n");
+    await deliver(jids[0], { text, linkPreview: null });
     owner = { peer: number, jids };
     save(ownerFile, owner);
   }
@@ -386,28 +397,23 @@ export function createChannel(
     number = undefined;
   }
 
-  async function pair({ verify_code }) {
+  async function pair({ verify_code, language }) {
+    await (started ??= start(true));
     if (verify_code) {
       number = parseNumber(verify_code);
       problem = number ? undefined : INVALID_NUMBER;
     }
-    if (number) {
-      await (started ??= start(true));
-      if (online && !owner) {
-        // After a failure, the next call tries again.
-        greeting ??= greet()
-          .catch(() => undefined)
-          .finally(() => (greeting = undefined));
-        await Promise.race([
-          greeting,
-          delay(PAIR_MS, undefined, { ref: false }),
-        ]);
-      }
+    if (number && online && !owner) {
+      // After a failure, the next call tries again.
+      greeting ??= greet(language)
+        .catch(() => undefined)
+        .finally(() => (greeting = undefined));
+      await Promise.race([greeting, delay(PAIR_MS, undefined, { ref: false })]);
     }
     if (online && owner) {
       await saving;
-      const account = `+${jidNormalizedUser(creds.me.id).split("@")[0]}`;
-      return { state: "paired", peer: owner.peer, account, cursor: "0" };
+      const { peer } = owner;
+      return { state: "paired", peer, account: account(), cursor: "0" };
     }
     const challenge = { type: "view", components: pairingView() };
     return { state: "waiting", challenge };
@@ -524,12 +530,22 @@ export function createChannel(
     }
   }
 
+  // Removes Linger from the linked devices of the account.
+  async function disconnect() {
+    const signal = AbortSignal.timeout(CALL_MS);
+    await (started ??= start(false));
+    await until(() => failure || online || !creds.me, signal);
+    if (online) await socket.logout();
+    return { state: "stopped" };
+  }
+
   const reply = (content, limit) => deliver(owner.jids[0], content, limit);
 
   return {
     "channel/pair": pair,
     "channel/receive": receive,
     "channel/typing": setTyping,
+    "channel/disconnect": disconnect,
     "channel/send": ({ text }) => reply({ text, linkPreview: null }),
     "channel/send_media": ({ filename, media_type, data_base64 }) => {
       const data = Buffer.from(data_base64, "base64");
