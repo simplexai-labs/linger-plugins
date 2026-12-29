@@ -140,7 +140,12 @@ test("asks for the owner's number, then needs one scan", async (t) => {
   assert.equal(fake.sent.length, 0);
 
   fake.link();
-  const paired = { state: "paired", peer: PEER, cursor: "0" };
+  const paired = {
+    state: "paired",
+    peer: PEER,
+    account: "+15551234567",
+    cursor: "0",
+  };
   assert.deepEqual(await pair(channel), paired);
   assert.deepEqual(await pair(channel), paired);
   assert.equal(fake.sent.length, 1);

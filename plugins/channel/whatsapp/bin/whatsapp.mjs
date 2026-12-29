@@ -403,7 +403,8 @@ export function createChannel(
     }
     if (online && owner) {
       await saving;
-      return { state: "paired", peer: owner.peer, cursor: "0" };
+      const account = `+${jidNormalizedUser(creds.me.id).split("@")[0]}`;
+      return { state: "paired", peer: owner.peer, account, cursor: "0" };
     }
     const challenge = { type: "view", components: pairingView() };
     return { state: "waiting", challenge };
