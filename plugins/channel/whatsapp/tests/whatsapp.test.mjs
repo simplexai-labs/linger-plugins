@@ -2,10 +2,11 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { EventEmitter } from "node:events";
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { setTimeout as delay } from "node:timers/promises";
+import timers, { setTimeout as delay } from "node:timers/promises";
 
 import { createChannel } from "../bin/whatsapp.mjs";
 
@@ -499,6 +500,26 @@ test("sends images and files", async (t) => {
       fileName: "c.bin",
     },
   ]);
+});
+
+test("waits longer for a large file than for a small one", async (t) => {
+  const { fake, channel } = await paired(t);
+  fake.answer = undefined;
+  const limits = [];
+  t.mock.method(timers, "setTimeout", async (limit, value) => {
+    limits.push(limit);
+    return value;
+  });
+  syncBuiltinESMExports();
+  t.after(() => (t.mock.restoreAll(), syncBuiltinESMExports()));
+  for (const size of [512 * 1024, 512 * 1024 + 1]) {
+    const result = await channel["channel/send_media"]({
+      filename: "slides.pptx",
+      data_base64: Buffer.alloc(size).toString("base64"),
+    });
+    assert.deepEqual(result, { state: "unknown" });
+  }
+  assert.deepEqual(limits, [15_000, 160_000]);
 });
 
 test("the program speaks JSON-RPC and stops with Linger", async (t) => {

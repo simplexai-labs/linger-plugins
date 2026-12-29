@@ -22,6 +22,9 @@ import {
 
 // Linger waits 18 seconds for an answer.
 const CALL_MS = 15_000;
+// Only a Linger that waits 170 seconds for a file sends one over 512 KB.
+const SMALL_FILE_BYTES = 512 * 1024;
+const UPLOAD_MS = 160_000;
 const VERSION_MS = 5_000;
 const RECONNECT_MS = 6_000;
 // Leaves time to start the connection in the same call.
@@ -502,8 +505,8 @@ export function createChannel(
     return { state: "sent" };
   }
 
-  async function deliver(jid, content) {
-    const late = delay(CALL_MS, "unknown", { ref: false });
+  async function deliver(jid, content, limit = CALL_MS) {
+    const late = delay(limit, "unknown", { ref: false });
     await (started ??= start(false));
     const reconnected = AbortSignal.timeout(RECONNECT_MS);
     if (!(await until(() => online, reconnected))) return { state: "rejected" };
@@ -521,7 +524,7 @@ export function createChannel(
     }
   }
 
-  const reply = (content) => deliver(owner.jids[0], content);
+  const reply = (content, limit) => deliver(owner.jids[0], content, limit);
 
   return {
     "channel/pair": pair,
@@ -535,6 +538,7 @@ export function createChannel(
         /^image\/(jpeg|png)$/.test(mimetype)
           ? { image: data, mimetype }
           : { document: data, mimetype, fileName: filename },
+        data.length > SMALL_FILE_BYTES ? UPLOAD_MS : CALL_MS,
       );
     },
   };

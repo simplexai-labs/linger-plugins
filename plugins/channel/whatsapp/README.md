@@ -25,7 +25,7 @@ The plugin links this Computer to the separate account the way WhatsApp Web does
 | | You → Another Me | Another Me → you |
 | --- | --- | --- |
 | Text | Yes | Yes, long replies arrive in parts |
-| Images and files | Up to 1 MB | Up to 512 KB. For larger ones, you get a note to open Linger. |
+| Images and files | Up to 1 MB | Up to 50 MB |
 | Voice messages | Up to 1 MB. Linger turns them into text. | Sent as files |
 | Stickers and videos | Up to 1 MB, as files | Sent as files |
 | Locations, contacts and polls | Another Me is told what is missing. | No |
@@ -33,6 +33,7 @@ The plugin links this Computer to the separate account the way WhatsApp Web does
 
 - WhatsApp shows that Another Me is typing until it answers, for at most five minutes.
 - Images, files and voice messages need a Linger version that passes them on. With an older one, Another Me is told what is missing.
+- An older Linger version sends files up to 512 KB. For larger ones, you get a note to open Linger.
 - To get the words of a voice message, set up speech recognition in Linger. Without it, Another Me gets only the recording.
 - If this Computer was off, Another Me answers waiting messages when it is back.
 - While Linger is connected, the separate account shows as online, and its phone may not show notifications.
