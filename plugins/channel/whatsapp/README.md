@@ -1,6 +1,6 @@
 # WhatsApp for Linger
 
-Give your Another Me its own WhatsApp number. Link the number by scanning a QR code, then chat with Another Me from your own WhatsApp, as you would with anyone else. There is no API key.
+Give your Another Me its own WhatsApp number. Enter your own number, scan one QR code with the separate number, then chat with Another Me from your own WhatsApp, as you would with anyone else. There is no API key.
 
 The plugin links this Computer to the separate account the way WhatsApp Web does, with the open-source library [Baileys](https://github.com/WhiskeySockets/Baileys).
 
@@ -16,10 +16,9 @@ The plugin links this Computer to the separate account the way WhatsApp Web does
 ## Set up
 
 1. In Linger, open **Settings → Plugins** and add WhatsApp. Turn on **Allow unverified local plugins** if it is off, then enable the plugin.
-2. Open **Settings → Channels** and turn on WhatsApp. Linger shows a QR code and renews it when it expires.
-3. In the WhatsApp account **with the separate number**, open **Linked devices**, tap **Link a device** and scan the code.
-4. Linger now shows a second QR code. Scan it with the camera of **your own phone** and send the message that it opens. This tells Another Me who you are.
-5. Continue in the same chat. Another Me answers there.
+2. Open **Settings → Channels**, turn on WhatsApp and enter **your own** WhatsApp number with its country code, such as `+1 555 123 4567`.
+3. Linger shows a QR code. In the WhatsApp account **with the separate number**, open **Linked devices**, tap **Link a device** and scan the code.
+4. Another Me sends you a message in WhatsApp. Continue in that chat.
 
 ## What works
 
@@ -40,7 +39,7 @@ The plugin links this Computer to the separate account the way WhatsApp Web does
 
 ## Permissions and data
 
-- **Only you can talk to Another Me.** It ignores everyone else who writes to the number, all groups, and messages sent from the number itself.
+- **Only the number you entered can talk to Another Me.** It ignores everyone else who writes to the number, all groups, and messages sent from the number itself.
 - A linked device can access the whole WhatsApp account of the separate number. The plugin does not download its chat history.
 - The login is saved in Linger's data folder on this Computer. It is not encrypted there, so anyone who can read your files can use the separate account. Messages wait in the same folder until Linger has them.
 - Your messages and files go to your Linger server and to the model that Another Me uses. Voice messages also go to the speech recognition you set up in Linger.
@@ -49,7 +48,8 @@ The plugin links this Computer to the separate account the way WhatsApp Web does
 ## If something goes wrong
 
 - **No QR code appears.** Check that this Computer can open `web.whatsapp.com`.
-- **Linger says that the linked number sent the code itself.** Send it from your own WhatsApp. If you linked your own number by mistake, log out Linger under **Linked devices** on your phone and start again with the separate number.
+- **Linger says that you entered the linked number.** Enter your own number instead. If you linked your own number by mistake, log out Linger under **Linked devices** on your phone and start again with the separate number.
+- **You entered the wrong number.** Disconnect WhatsApp in **Settings → Channels** and set it up again.
 - **WhatsApp asks for a passkey.** WhatsApp sometimes adds this step, and the plugin does not support it yet.
 - **The channel shows an error.** Linger reconnects by itself after an outage. If the error stays, the link has ended, because the device was removed or the phone with the separate number was not used for 14 days. Select **Reconnect** in **Settings → Channels** and set it up again.
 

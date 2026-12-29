@@ -21,7 +21,19 @@ const STRANGER = "15550001111@s.whatsapp.net";
 function setup(t) {
   const home = mkdtempSync(join(tmpdir(), "whatsapp-test-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const fake = { home, sockets: [], sent: [], read: [], shown: [], answer: {} };
+  const accounts = {
+    "15551234567@s.whatsapp.net": ME.lid,
+    [OWNER.remoteJidAlt]: OWNER.remoteJid,
+  };
+  const fake = {
+    home,
+    accounts,
+    sockets: [],
+    sent: [],
+    read: [],
+    shown: [],
+    answer: {},
+  };
   function connect(config) {
     const socket = {
       config,
@@ -37,6 +49,13 @@ function setup(t) {
               attrs: { id, ...fake.answer },
             }),
           );
+      },
+      async onWhatsApp(number) {
+        const jid = `${number.slice(1)}@s.whatsapp.net`;
+        return [{ jid, exists: fake.accounts[jid] !== undefined }];
+      },
+      signalRepository: {
+        lidMapping: { getLIDForPN: async (jid) => fake.accounts[jid] },
       },
       async readMessages(keys) {
         fake.read.push(...keys);
@@ -76,8 +95,9 @@ function setup(t) {
   return fake;
 }
 
-const pair = (channel) => channel["channel/pair"]({});
-const view = async (channel) => (await pair(channel)).challenge.components;
+const pair = (channel, verify_code) => channel["channel/pair"]({ verify_code });
+const view = async (channel, answer) =>
+  (await pair(channel, answer)).challenge.components;
 const receive = (channel, cursor) =>
   channel["channel/receive"]({ peer: PEER, cursor, accepts_media: true });
 const send = (channel, text = "Hi") =>
@@ -86,64 +106,94 @@ const send = (channel, text = "Hi") =>
 async function paired(t) {
   const fake = setup(t);
   const channel = fake.start();
-  await pair(channel);
+  await pair(channel, PEER);
   fake.link();
-  const { value: code } = (await view(channel)).find((part) => part.label);
-  fake.say("code", code);
   assert.equal((await pair(channel)).state, "paired");
+  fake.sent.length = 0;
   return { fake, channel };
 }
 
-test("links the separate number, then learns who the owner is", async (t) => {
+test("asks for the owner's number, then needs one scan", async (t) => {
   const fake = setup(t);
   const channel = fake.start();
 
-  assert.match((await view(channel))[0].label, /^Connecting/);
+  const [intro, input] = await view(channel);
+  assert.match(intro.label, /number you use yourself/);
+  assert.equal(input.type, "input");
+  for (const wrong of ["13800138000", "+0 123", "+1 555", "hello"]) {
+    const [problem, again] = await view(channel, wrong);
+    assert.match(problem.label, /country code/);
+    assert.deepEqual(again, input);
+  }
+  assert.equal(fake.sockets.length, 0);
+
+  assert.match((await view(channel, "+1 (555) 765-4321"))[0].label, /^Conn/);
   fake.update({ qr: "code-1" });
-  const [qr, help] = await view(channel);
+  const [qr, scan] = await view(channel);
   assert.deepEqual(qr, { type: "qr", value: "code-1" });
-  assert.match(help.label, /separate number.*Linked devices/);
+  assert.match(scan.label, /Linked devices/);
+  assert.equal(scan.value, PEER);
   fake.update({ qr: "code-2" });
   assert.equal((await view(channel))[0].value, "code-2");
   fake.close(515);
   assert.match((await view(channel))[0].label, /^Connecting/);
+  assert.equal(fake.sent.length, 0);
 
   fake.link();
-  const [chat, confirm, link] = await view(channel);
-  const code = confirm.value;
-  assert.match(code, /^\d{8}$/);
-  assert.equal(chat.value, `https://wa.me/15551234567?text=${code}`);
-  assert.deepEqual(link, { type: "link", value: chat.value });
+  const paired = { state: "paired", peer: PEER, cursor: "0" };
+  assert.deepEqual(await pair(channel), paired);
+  assert.deepEqual(await pair(channel), paired);
+  assert.equal(fake.sent.length, 1);
+  assert.equal(fake.sent[0].jid, OWNER.remoteJidAlt);
+  assert.match(fake.sent[0].text, /^Connected/);
+  assert.ok(existsSync(join(fake.home, "session", "creds.json")));
+  assert.equal(fake.sockets.length, 1);
+});
 
-  // Only the code counts, and only from another account.
-  fake.say("1", "Hello", { remoteJid: STRANGER, remoteJidAlt: undefined });
-  assert.equal((await view(channel)).length, 3);
-  fake.say("2", code, { fromMe: true });
-  const [wrong, ...rest] = await view(channel);
-  assert.equal(wrong.tone, "error");
-  assert.match(wrong.label, /linked number/);
-  assert.equal(rest.length, 3);
-  for (const part of [help, confirm, wrong]) {
+test("asks again for a number that cannot be the owner's", async (t) => {
+  const fake = setup(t);
+  let channel = fake.start();
+  await pair(channel, "+1 555 123 4567");
+  fake.link();
+  const [linked, input] = await view(channel);
+  assert.match(linked.label, /number you just linked/);
+  assert.equal(input.type, "input");
+  const [unknown] = await view(channel, "0044 20 7946 0000");
+  assert.match(unknown.label, /not on WhatsApp/);
+  assert.equal(fake.sent.length, 0);
+
+  // Linger can stop the program while it waits for an answer.
+  channel = fake.start();
+  assert.equal((await view(channel))[1].type, "input");
+  await pair(channel, "\uff0b15557654321");
+  fake.update({ connection: "open" });
+  assert.equal((await pair(channel)).peer, PEER);
+  for (const part of [linked, input, unknown]) {
     assert.ok(part.translations.zh);
     assert.ok([...part.label].length <= 256, part.label);
   }
+});
 
-  fake.say("3", ` ${code} `);
-  assert.deepEqual(await pair(channel), {
-    state: "paired",
-    peer: PEER,
-    cursor: "0",
-  });
-  assert.deepEqual(fake.read, [{ remoteJid: OWNER.remoteJid, id: "3" }]);
-  assert.ok(existsSync(join(fake.home, "session", "creds.json")));
-  assert.equal(fake.sockets.length, 1);
+test("tries again when the connection drops while pairing", async (t) => {
+  const fake = setup(t);
+  const channel = fake.start();
+  await pair(channel, PEER);
+  fake.sockets[0].onWhatsApp = async () => {
+    throw new Error("Connection Closed");
+  };
+  fake.link();
+  assert.match((await view(channel))[0].label, /^Connecting/);
+  fake.sockets[0].onWhatsApp = async () => [
+    { jid: OWNER.remoteJidAlt, exists: true },
+  ];
+  assert.equal((await pair(channel)).state, "paired");
 });
 
 test("explains why pairing does not work", async (t) => {
   const label = async (act) => {
     const fake = setup(t);
     const channel = fake.start();
-    await pair(channel);
+    await pair(channel, PEER);
     act(fake);
     const [part, ...rest] = (await pair(channel)).challenge.components;
     assert.deepEqual(rest, []);
@@ -190,7 +240,7 @@ test("listens only to the owner", async (t) => {
     text: "From the owner",
     cursor: "1",
   });
-  assert.equal(fake.read.at(-1).id, "code");
+  assert.equal(fake.read.length, 0);
   receive(channel, "1");
   await delay(5);
   assert.deepEqual(fake.read.at(-1), { remoteJid: number.remoteJid, id: "3" });
@@ -320,6 +370,8 @@ test("shows that Another Me is typing until it answers", async (t) => {
   const type = (active) => channel["channel/typing"]({ peer: PEER, active });
   const composing = () =>
     fake.shown.filter(([presence]) => presence === "composing").length;
+  // It shows in the chat that the last message came from.
+  fake.say("1", "Hello");
   assert.deepEqual(await type(true), { state: "sent" });
   assert.deepEqual(fake.shown, [["composing", OWNER.remoteJid]]);
   t.mock.timers.tick(20_000);
@@ -399,7 +451,7 @@ test("reports what happened to a reply", async (t) => {
   const { fake, channel } = await paired(t);
   assert.deepEqual(await send(channel), { state: "sent" });
   assert.deepEqual(fake.sent, [
-    { jid: OWNER.remoteJid, text: "Hi", linkPreview: null },
+    { jid: OWNER.remoteJidAlt, text: "Hi", linkPreview: null },
   ]);
   fake.answer = { error: "479" };
   assert.deepEqual(await send(channel), { state: "rejected" });
@@ -428,15 +480,15 @@ test("sends images and files", async (t) => {
   assert.deepEqual(await media("", "c.bin"), { state: "sent" });
   const data = Buffer.from("data");
   assert.deepEqual(fake.sent, [
-    { jid: OWNER.remoteJid, image: data, mimetype: "image/png" },
+    { jid: OWNER.remoteJidAlt, image: data, mimetype: "image/png" },
     {
-      jid: OWNER.remoteJid,
+      jid: OWNER.remoteJidAlt,
       document: data,
       mimetype: "image/svg+xml",
       fileName: "b.svg",
     },
     {
-      jid: OWNER.remoteJid,
+      jid: OWNER.remoteJidAlt,
       document: data,
       mimetype: "application/octet-stream",
       fileName: "c.bin",

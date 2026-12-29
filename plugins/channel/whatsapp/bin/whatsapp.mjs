@@ -1,4 +1,3 @@
-import { randomInt } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -25,6 +24,8 @@ import {
 const CALL_MS = 15_000;
 const VERSION_MS = 5_000;
 const RECONNECT_MS = 6_000;
+// Leaves time to start the connection in the same call.
+const PAIR_MS = 8_000;
 // Linger shows an error after a longer outage.
 const OUTAGE_MS = 60_000;
 // WhatsApp hides "typing" after about 20 seconds. Linger does not say when
@@ -35,21 +36,39 @@ const TYPING_LIMIT_MS = 5 * 60_000;
 const MAX_MEDIA_BYTES = 1024 * 1024;
 const DOWNLOAD_ATTEMPTS = 3;
 
+const INTRO = notice(
+  "info",
+  "Step 1 of 2: enter the WhatsApp number you use yourself. Another Me has a separate number, which you link in the next step.",
+  "第 1 步，共 2 步：填写你自己平时用的 WhatsApp 号码。Another Me 使用另一个号码，下一步再扫码关联。",
+);
+const ASK_NUMBER = {
+  type: "input",
+  label: "Your own number, such as +1 555 123 4567",
+  translations: { zh: "你自己的号码，例如 +86 138 0013 8000" },
+};
+const INVALID_NUMBER = notice(
+  "error",
+  "Enter the full number, starting with + and the country code.",
+  "请输入完整号码，以 + 和国家区号开头。",
+);
+const UNKNOWN_NUMBER = notice(
+  "error",
+  "This number is not on WhatsApp. Check it and enter it again.",
+  "这个号码没有注册 WhatsApp。请检查后重新输入。",
+);
+const LINKED_NUMBER = notice(
+  "error",
+  "This is the number you just linked for Another Me. Enter your own number. If you linked your own number by mistake, close this window, log out Linger under Linked devices in WhatsApp and start again.",
+  "这是你刚刚为 Another Me 关联的号码。请输入你自己的号码。如果你误关联了自己的号码，请关闭此窗口，在 WhatsApp 的“已关联的设备”中退出 Linger，然后重新开始。",
+);
 const SCAN = notice(
   "info",
-  "Use the phone with the separate number for Another Me, not your own. In WhatsApp there, open Linked devices, tap Link a device and scan this code.",
-  "请使用为 Another Me 单独准备的号码，不要用你自己的号码。在那部手机的 WhatsApp 中打开“已关联的设备”，点按“关联设备”，然后扫描此二维码。",
+  "Step 2 of 2: in WhatsApp on Another Me's number, open Linked devices, tap Link a device and scan this code. Another Me will answer only this number:",
+  "第 2 步，共 2 步：在 Another Me 那个号码的 WhatsApp 中，打开“已关联的设备”，点按“关联设备”，然后扫描此二维码。Another Me 只会回复这个号码：",
 );
-const CONFIRM = notice(
-  "info",
-  "Linked. Now show Another Me who you are: scan this code with the camera of your own phone and send the message it opens. Another Me answers only this account.",
-  "关联成功。现在让 Another Me 认识你：用你自己手机的相机扫描此二维码，然后发送打开的消息。Another Me 只会回复这个账号。",
-);
-const WRONG_SENDER = notice(
-  "error",
-  "The linked number sent this code itself. Send it from your own WhatsApp. If you linked your own number, close this window, log out Linger under Linked devices and start again with a separate number.",
-  "这个验证码是由已关联的号码自己发出的。请用你自己的 WhatsApp 发送。如果你关联了自己的号码，请关闭此窗口，在“已关联的设备”中退出 Linger，然后用单独的号码重新开始。",
-);
+// The plugin does not know the owner's language.
+const GREETING =
+  "Connected. You can chat with Another Me here.\n已连接，你可以在这里和 Another Me 聊天。";
 const CONNECTING = notice(
   "info",
   "Connecting to WhatsApp…",
@@ -102,6 +121,13 @@ const silent = {
 
 function notice(tone, label, zh) {
   return { type: "notice", tone, label, translations: { zh } };
+}
+
+// Returns nothing without a country code, because it would be another number.
+function parseNumber(input) {
+  const digits = input.normalize("NFKC").replace(/[^+\d]/g, "");
+  const number = digits.replace(/^00/, "+");
+  return /^\+[1-9]\d{6,14}$/.test(number) ? number : undefined;
 }
 
 function textOf(content) {
@@ -198,8 +224,6 @@ export function createChannel(
 ) {
   const session = join(home, "session");
   const ownerFile = join(home, "owner.json");
-  // Whoever sends this code during pairing is the owner.
-  const code = String(randomInt(1e8)).padStart(8, "0");
   const inbox = openInbox(join(home, "inbox.json"));
   const changes = new EventEmitter();
   const answers = new Map();
@@ -214,7 +238,9 @@ export function createChannel(
   let online = false;
   let offlineSince = 0;
   let owner = load(ownerFile);
-  let wrongSender = false;
+  let number;
+  let problem;
+  let greeting;
   let failedDownloads = 0;
   let typing;
 
@@ -254,34 +280,25 @@ export function createChannel(
 
   function onMessages({ messages }) {
     for (const { key, message } of messages) {
-      if (!owner) {
-        claim(key, message);
-        continue;
-      }
-      if (key.fromMe || !addresses(key).some((a) => owner.jids.includes(a)))
-        continue;
+      if (key.fromMe || !isOwner(key)) continue;
       const content = read(message);
       if (content) inbox.add(key, content);
     }
     changes.emit("change");
   }
 
-  // WhatsApp names an account by its number, by a hidden ID or by both.
-  function addresses({ remoteJid, remoteJidAlt }) {
-    return [remoteJid, remoteJidAlt].filter(Boolean).map(jidNormalizedUser);
-  }
-
-  function claim(key, message) {
-    const text = textOf(normalizeMessageContent(message));
-    if (text?.replace(/\D/g, "") !== code) return;
-    wrongSender = key.fromMe;
-    if (wrongSender) return;
-    const jids = addresses(key);
-    const number = jids.find((jid) => isPnUser(jid));
-    const peer = number ? `+${number.split("@")[0]}` : jids[0];
-    owner = { peer, jids };
-    save(ownerFile, owner);
-    void markRead([key]);
+  // WhatsApp names an account by its number, by a hidden ID or by both. Learn
+  // both, and answer where the last message came from.
+  function isOwner({ remoteJid, remoteJidAlt }) {
+    const jids = [remoteJid, remoteJidAlt].filter(Boolean);
+    const from = jids.map((jid) => jidNormalizedUser(jid));
+    if (!from.some((jid) => owner?.jids.includes(jid))) return false;
+    const known = [...new Set([...from, ...owner.jids])];
+    if (known.join() !== owner.jids.join()) {
+      owner = { ...owner, jids: known };
+      save(ownerFile, owner);
+    }
+    return true;
   }
 
   async function markRead(messages) {
@@ -337,20 +354,53 @@ export function createChannel(
 
   function pairingView() {
     if (failure) return [failure];
-    if (qr) return [{ type: "qr", value: qr }, SCAN];
-    if (!online) return [unreachable ? OFFLINE : CONNECTING];
-    const number = jidNormalizedUser(creds.me.id).split("@")[0];
-    const link = `https://wa.me/${number}?text=${code}`;
-    return [
-      ...(wrongSender ? [WRONG_SENDER] : []),
-      { type: "qr", value: link },
-      { ...CONFIRM, value: code },
-      { type: "link", value: link },
-    ];
+    if (!number) return [problem ?? INTRO, ASK_NUMBER];
+    if (qr)
+      return [
+        { type: "qr", value: qr },
+        { ...SCAN, value: number },
+      ];
+    return [unreachable ? OFFLINE : CONNECTING];
   }
 
-  async function pair() {
-    await (started ??= start(true));
+  // Finds the owner and says hello, so that the chat appears on their phone.
+  async function greet() {
+    const [account] = await socket.onWhatsApp(number);
+    if (!account?.exists) return askAgain(UNKNOWN_NUMBER);
+    const { lidMapping } = socket.signalRepository;
+    const jids = [account.jid, await lidMapping.getLIDForPN(account.jid)]
+      .filter(Boolean)
+      .map((jid) => jidNormalizedUser(jid));
+    if (jids.includes(jidNormalizedUser(creds.me.id)))
+      return askAgain(LINKED_NUMBER);
+    await deliver(jids[0], { text: GREETING, linkPreview: null });
+    owner = { peer: number, jids };
+    save(ownerFile, owner);
+  }
+
+  function askAgain(reason) {
+    problem = reason;
+    number = undefined;
+  }
+
+  async function pair({ verify_code }) {
+    if (verify_code) {
+      number = parseNumber(verify_code);
+      problem = number ? undefined : INVALID_NUMBER;
+    }
+    if (number) {
+      await (started ??= start(true));
+      if (online && !owner) {
+        // After a failure, the next call tries again.
+        greeting ??= greet()
+          .catch(() => undefined)
+          .finally(() => (greeting = undefined));
+        await Promise.race([
+          greeting,
+          delay(PAIR_MS, undefined, { ref: false }),
+        ]);
+      }
+    }
     if (online && owner) {
       await saving;
       return { state: "paired", peer: owner.peer, cursor: "0" };
@@ -451,7 +501,7 @@ export function createChannel(
     return { state: "sent" };
   }
 
-  async function deliver(content) {
+  async function deliver(jid, content) {
     const late = delay(CALL_MS, "unknown", { ref: false });
     await (started ??= start(false));
     const reconnected = AbortSignal.timeout(RECONNECT_MS);
@@ -460,7 +510,7 @@ export function createChannel(
     const answer = new Promise((resolve) => answers.set(messageId, resolve));
     try {
       const sent = socket
-        .sendMessage(owner.jids[0], content, { messageId })
+        .sendMessage(jid, content, { messageId })
         .then(() => answer);
       return { state: await Promise.race([sent, late]) };
     } catch {
@@ -470,15 +520,17 @@ export function createChannel(
     }
   }
 
+  const reply = (content) => deliver(owner.jids[0], content);
+
   return {
     "channel/pair": pair,
     "channel/receive": receive,
     "channel/typing": setTyping,
-    "channel/send": ({ text }) => deliver({ text, linkPreview: null }),
+    "channel/send": ({ text }) => reply({ text, linkPreview: null }),
     "channel/send_media": ({ filename, media_type, data_base64 }) => {
       const data = Buffer.from(data_base64, "base64");
       const mimetype = media_type || "application/octet-stream";
-      return deliver(
+      return reply(
         /^image\/(jpeg|png)$/.test(mimetype)
           ? { image: data, mimetype }
           : { document: data, mimetype, fileName: filename },
