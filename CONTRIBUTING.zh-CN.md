@@ -92,7 +92,7 @@ CLI 插件是一个技能，告诉 Agent 该运行哪些命令。从 [CLI 模板
 
 ## 编写频道插件
 
-频道把一个私聊接入用户的 Another Me。从 [频道模板](templates/channel/) 开始，模板已经处理好消息的读写，不需要频道协议中提到的辅助文件和打包脚本。只需实现三个方法：
+频道把一个私聊接入用户的 Another Me。从 [频道模板](templates/channel/) 开始，模板已经处理好消息的读写，不需要频道协议中提到的辅助文件和打包脚本。[WhatsApp](plugins/channel/whatsapp/) 是一个完整示例，包含扫码配对、随包依赖和测试。只需实现三个方法：
 
 | 方法 | `params` 示例 | `result` 示例 |
 | --- | --- | --- |
@@ -103,7 +103,12 @@ CLI 插件是一个技能，告诉 Agent 该运行哪些命令。从 [CLI 模板
 - `peer`、`external_id` 和 `cursor` 必须是字符串，即使服务商返回的是数字。
 - 每次调用要在 18 秒内返回。没有新消息时返回 `{"state":"idle"}`，如果跳过了内容，请带上新的 `cursor`。
 - `allowed_env` 的值（例如机器人令牌）以环境变量传入。两次调用之间程序可能会停止，状态请保存在 `LINGER_CHANNEL_HOME` 目录。
+- `channel/pair` 可能带有 `language`，例如 `en` 或 `zh-CN`。插件自己向服务商发送的文字（例如问候）请使用这个语言。
+  旧版 Linger 不会发送它。
 - 不能打包 `node_modules`，请把 npm 依赖合并进 `bin/` 下的文件。
+- 如果服务商支持退出登录，请同时处理 `channel/disconnect`。用户断开、重新连接或中途放弃配对时，
+  Linger 会先调用它，再删除登录。请在服务商那边退出登录，然后返回 `{"state":"stopped"}`。无论结果如何，Linger 都会删除本地登录。
+- 插件更新后，新版本会沿用旧版本的 `LINGER_CHANNEL_HOME` 目录。请保证能读取旧版本保存的内容，否则用户需要重新连接。
 
 先用 `chmod +x` 让文件可执行。不启动 Linger，也可以发送一条请求来测试：
 
