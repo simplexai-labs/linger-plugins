@@ -17,6 +17,7 @@ Fork this one to run your own. GitHub Actions builds everything using the reposi
 | --- | --- |
 | [DeepSeekHarness](plugins/agent-runtime/dsh/) | Runs DeepSeek Harness as an Agent runtime with your DeepSeek API key. |
 | [MiMoCode](plugins/agent-runtime/mimocode/) | Runs Xiaomi MiMoCode as an Agent runtime with your MiMo account or API key. |
+| [Telegram](plugins/channel/telegram/) | Connects Another Me to your own Telegram bot. Paste the bot's token, scan one QR code and chat. |
 
 ## Try your first plugin
 

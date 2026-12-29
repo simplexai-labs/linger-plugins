@@ -15,6 +15,7 @@
 | --- | --- |
 | [DeepSeekHarness](plugins/agent-runtime/dsh/) | 使用你的 DeepSeek API 密钥，将 DeepSeek Harness 作为 Agent 运行时 |
 | [MiMoCode](plugins/agent-runtime/mimocode/) | 使用你的小米 MiMo 账号或 API 密钥，将 MiMoCode 作为 Agent 运行时 |
+| [Telegram](plugins/channel/telegram/) | 通过你自己的 Telegram 机器人和 Another Me 聊天，粘贴机器人令牌并扫码一次即可 |
 
 ## 发布第一个插件
 

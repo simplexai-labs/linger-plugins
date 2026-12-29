@@ -1,0 +1,29 @@
+{
+  "id": "telegram",
+  "name": "Telegram",
+  "manifest_version": 1,
+  "plugin_version": "1.0.0",
+  "description": "Chat with Another Me in Telegram through your own bot. Paste the bot's token, scan one QR code and tap Start.",
+  "platforms": ["macos", "linux"],
+  "requirements": ["node"],
+  "docs_url": "https://t.me/BotFather",
+  "channels": [
+    {
+      "id": "private",
+      "name": "Telegram",
+      "transport": "stdio",
+      "command": "channel.mjs",
+      "max_text_chars": 4096,
+      "capabilities": ["text", "typing", "image", "file"]
+    }
+  ],
+  "allowed_env": [
+    {
+      "key": "TELEGRAM_BOT_TOKEN",
+      "label": "Bot token",
+      "placeholder": "123456789:AAE…",
+      "secret": true,
+      "required": true
+    }
+  ]
+}
