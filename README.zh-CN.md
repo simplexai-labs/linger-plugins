@@ -15,7 +15,7 @@
 | --- | --- |
 | [DeepSeekHarness](plugins/agent-runtime/dsh/) | 使用你的 DeepSeek API 密钥，将 DeepSeek Harness 作为 Agent 运行时 |
 | [MiMoCode](plugins/agent-runtime/mimocode/) | 使用你的小米 MiMo 账号或 API 密钥，将 MiMoCode 作为 Agent 运行时 |
-| [WhatsApp](plugins/channel/whatsapp/) | 扫码关联 WhatsApp，在与自己的聊天中和 Another Me 对话 |
+| [WhatsApp](plugins/channel/whatsapp/) | 让 Another Me 拥有单独的 WhatsApp 号码，扫码关联后用你自己的账号和它聊天 |
 
 ## 发布第一个插件
 

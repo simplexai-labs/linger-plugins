@@ -1,3 +1,4 @@
+import { randomInt } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { rm } from "node:fs/promises";
@@ -7,9 +8,12 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import {
   DisconnectReason,
+  downloadContentFromMessage,
   fetchLatestWaWebVersion,
   generateMessageIDV2,
   getContentType,
+  isLidUser,
+  isPnUser,
   jidNormalizedUser,
   makeWASocket,
   normalizeMessageContent,
@@ -23,11 +27,28 @@ const VERSION_MS = 5_000;
 const RECONNECT_MS = 6_000;
 // Linger shows an error after a longer outage.
 const OUTAGE_MS = 60_000;
+// WhatsApp hides "typing" after about 20 seconds. Linger does not say when
+// Another Me ends without a reply.
+const TYPING_MS = 10_000;
+const TYPING_LIMIT_MS = 5 * 60_000;
+// Linger accepts no larger attachment.
+const MAX_MEDIA_BYTES = 1024 * 1024;
+const DOWNLOAD_ATTEMPTS = 3;
 
 const SCAN = notice(
   "info",
-  "In WhatsApp on your phone, open Linked devices, tap Link a device and scan this code. Then write to Another Me in the chat with yourself.",
-  "在手机 WhatsApp 中打开“已关联的设备”，点按“关联设备”，然后扫描此二维码。之后在与自己的聊天中给 Another Me 发消息。",
+  "Use the phone with the separate number for Another Me, not your own. In WhatsApp there, open Linked devices, tap Link a device and scan this code.",
+  "请使用为 Another Me 单独准备的号码，不要用你自己的号码。在那部手机的 WhatsApp 中打开“已关联的设备”，点按“关联设备”，然后扫描此二维码。",
+);
+const CONFIRM = notice(
+  "info",
+  "Linked. Now show Another Me who you are: scan this code with the camera of your own phone and send the message it opens. Another Me answers only this account.",
+  "关联成功。现在让 Another Me 认识你：用你自己手机的相机扫描此二维码，然后发送打开的消息。Another Me 只会回复这个账号。",
+);
+const WRONG_SENDER = notice(
+  "error",
+  "The linked number sent this code itself. Send it from your own WhatsApp. If you linked your own number, close this window, log out Linger under Linked devices and start again with a separate number.",
+  "这个验证码是由已关联的号码自己发出的。请用你自己的 WhatsApp 发送。如果你关联了自己的号码，请关闭此窗口，在“已关联的设备”中退出 Linger，然后用单独的号码重新开始。",
 );
 const CONNECTING = notice(
   "info",
@@ -50,16 +71,24 @@ const PASSKEY = notice(
   "WhatsApp 要求使用通行密钥来关联这台电脑，但此插件暂不支持通行密钥。",
 );
 
-// What Another Me is told about a message that is not text.
-const ATTACHMENTS = {
-  audioMessage: "voice message",
-  contactMessage: "contact",
-  documentMessage: "file",
-  imageMessage: "image",
-  locationMessage: "location",
-  stickerMessage: "sticker",
-  videoMessage: "video",
+// The kinds of message with a file, by the name that Baileys uses to decrypt
+// it, and what Another Me is told when the file is missing.
+const MEDIA = {
+  audioMessage: ["audio", "voice message"],
+  documentMessage: ["document", "file"],
+  imageMessage: ["image", "image"],
+  stickerMessage: ["sticker", "sticker"],
+  videoMessage: ["video", "video"],
 };
+const UNSUPPORTED = {
+  contactMessage: "contact",
+  contactsArrayMessage: "contacts",
+  liveLocationMessage: "live location",
+  locationMessage: "location",
+  pollCreationMessageV3: "poll",
+  ptvMessage: "video note",
+};
+const EXTENSIONS = { "audio/mp4": "m4a", "audio/mpeg": "mp3" };
 
 const silent = {
   level: "silent",
@@ -75,47 +104,80 @@ function notice(tone, label, zh) {
   return { type: "notice", tone, label, translations: { zh } };
 }
 
-function textOf(message) {
+function textOf(content) {
+  return content?.conversation || content?.extendedTextMessage?.text;
+}
+
+function missing(what, reason) {
+  return `[WhatsApp ${what} not received. ${reason}]`;
+}
+
+// Returns what to keep of a message, or nothing for reactions, edits and
+// deletions, which are not messages to answer.
+function read(message) {
   const content = normalizeMessageContent(message);
   const type = getContentType(content);
-  if (type === "conversation") return content.conversation;
-  if (type === "extendedTextMessage") return content.extendedTextMessage.text;
-  // Reactions, edits and deletions are not messages to answer.
-  if (!Object.hasOwn(ATTACHMENTS, type ?? "")) return undefined;
-  const { caption, fileName } = content[type];
-  const name = fileName ? ` ${JSON.stringify(fileName)}` : "";
-  const missing = `[WhatsApp ${ATTACHMENTS[type]}${name} not received. This channel receives text only.]`;
-  return caption ? `${missing}\n${caption}` : missing;
+  if (Object.hasOwn(MEDIA, type ?? "")) {
+    const { caption, fileName, fileLength, mimetype, ...file } = content[type];
+    const [kind, name] = MEDIA[type];
+    const mediaType = (mimetype || "application/octet-stream").split(";")[0];
+    return {
+      text: caption ?? "",
+      media: {
+        kind,
+        name: fileName ? `${name} ${JSON.stringify(fileName)}` : name,
+        filename:
+          fileName ||
+          `${kind}.${EXTENSIONS[mediaType] ?? mediaType.split("/")[1]}`,
+        mediaType,
+        bytes: Number(fileLength ?? 0),
+        mediaKey: Buffer.from(file.mediaKey ?? "").toString("base64"),
+        directPath: file.directPath,
+        url: file.url,
+      },
+    };
+  }
+  if (Object.hasOwn(UNSUPPORTED, type ?? "")) {
+    const reason = "This channel does not support it.";
+    return { text: missing(UNSUPPORTED[type], reason) };
+  }
+  const text = textOf(content);
+  return text?.trim() ? { text } : undefined;
+}
+
+function load(file) {
+  try {
+    return JSON.parse(readFileSync(file, "utf8"));
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+  }
+}
+
+function save(file, data) {
+  writeFileSync(`${file}.tmp`, JSON.stringify(data), { mode: 0o600 });
+  renameSync(`${file}.tmp`, file);
 }
 
 // WhatsApp delivers a message once, and Linger can stop this program at any
 // time. Keep each message on disk until Linger confirms it with its cursor.
 function openInbox(file) {
-  let inbox = { last: 0, messages: [] };
-  try {
-    inbox = JSON.parse(readFileSync(file, "utf8"));
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-  }
-  function save() {
-    writeFileSync(`${file}.tmp`, JSON.stringify(inbox), { mode: 0o600 });
-    renameSync(`${file}.tmp`, file);
-  }
+  const inbox = load(file) ?? { last: 0, messages: [] };
   return {
-    add(id, text) {
-      if (inbox.messages.some((message) => message.id === id)) return;
+    add(key, content) {
+      if (inbox.messages.some(({ id }) => id === key.id)) return;
       inbox.last += 1;
-      inbox.messages.push({ position: inbox.last, id, text });
-      save();
+      const { id, remoteJid } = key;
+      inbox.messages.push({ position: inbox.last, id, remoteJid, ...content });
+      save(file, inbox);
     },
-    next(cursor) {
-      const waiting = inbox.messages.filter((m) => m.position > Number(cursor));
-      if (waiting.length < inbox.messages.length) {
-        inbox.messages = waiting;
-        save();
-      }
-      return waiting[0];
+    // Forgets the messages up to the cursor and returns them.
+    confirm(cursor) {
+      const { messages } = inbox;
+      inbox.messages = messages.filter((m) => m.position > Number(cursor));
+      if (inbox.messages.length < messages.length) save(file, inbox);
+      return messages.slice(0, messages.length - inbox.messages.length);
     },
+    next: () => inbox.messages[0],
   };
 }
 
@@ -128,9 +190,16 @@ function reconnectDelay({ statusCode, attempt }) {
 
 export function createChannel(
   home,
-  { connect = makeWASocket, webVersion = fetchLatestWaWebVersion } = {},
+  {
+    connect = makeWASocket,
+    download = downloadContentFromMessage,
+    webVersion = fetchLatestWaWebVersion,
+  } = {},
 ) {
   const session = join(home, "session");
+  const ownerFile = join(home, "owner.json");
+  // Whoever sends this code during pairing is the owner.
+  const code = String(randomInt(1e8)).padStart(8, "0");
   const inbox = openInbox(join(home, "inbox.json"));
   const changes = new EventEmitter();
   const answers = new Map();
@@ -144,12 +213,10 @@ export function createChannel(
   let failure;
   let online = false;
   let offlineSince = 0;
-
-  function isSelf(jid) {
-    return [creds.me?.id, creds.me?.lid].some(
-      (own) => own && jidNormalizedUser(own) === jidNormalizedUser(jid),
-    );
-  }
+  let owner = load(ownerFile);
+  let wrongSender = false;
+  let failedDownloads = 0;
+  let typing;
 
   // Waits until `ready` returns something, or until the time is up.
   async function until(ready, signal) {
@@ -187,17 +254,46 @@ export function createChannel(
 
   function onMessages({ messages }) {
     for (const { key, message } of messages) {
-      if (!key.fromMe || !isSelf(key.remoteJid)) continue;
-      const text = textOf(message);
-      if (text?.trim()) inbox.add(key.id, text);
+      if (!owner) {
+        claim(key, message);
+        continue;
+      }
+      if (key.fromMe || !addresses(key).some((a) => owner.jids.includes(a)))
+        continue;
+      const content = read(message);
+      if (content) inbox.add(key, content);
     }
     changes.emit("change");
+  }
+
+  // WhatsApp names an account by its number, by a hidden ID or by both.
+  function addresses({ remoteJid, remoteJidAlt }) {
+    return [remoteJid, remoteJidAlt].filter(Boolean).map(jidNormalizedUser);
+  }
+
+  function claim(key, message) {
+    const text = textOf(normalizeMessageContent(message));
+    if (text?.replace(/\D/g, "") !== code) return;
+    wrongSender = key.fromMe;
+    if (wrongSender) return;
+    const jids = addresses(key);
+    const number = jids.find((jid) => isPnUser(jid));
+    const peer = number ? `+${number.split("@")[0]}` : jids[0];
+    owner = { peer, jids };
+    save(ownerFile, owner);
+    void markRead([key]);
+  }
+
+  async function markRead(messages) {
+    const keys = messages.map(({ remoteJid, id }) => ({ remoteJid, id }));
+    if (keys.length && online)
+      await socket.readMessages(keys).catch(() => undefined);
   }
 
   async function start(pairing) {
     const { state, saveCreds } = await useMultiFileAuthState(session);
     creds = state.creds;
-    if (!pairing && !creds.me) {
+    if (!pairing && !(creds.me && owner)) {
       failure = REFUSED;
       return;
     }
@@ -215,14 +311,11 @@ export function createChannel(
       fetchAgent: https.globalAgent,
       autoConnect: false,
       reconnect: (context) => (failure ? false : reconnectDelay(context)),
-      // The phone keeps showing notifications.
-      markOnlineOnConnect: false,
-      // Leave every other chat unread and undecrypted, and skip the history.
-      shouldIgnoreJid: (jid) => !isSelf(jid),
+      // Skip groups, channels and status updates before decrypting them, and
+      // skip the history.
+      shouldIgnoreJid: (jid) => !isPnUser(jid) && !isLidUser(jid),
       shouldSyncHistoryMessage: () => false,
       syncFullHistory: false,
-      // Replies are the owner's own messages too. Another Me must not answer
-      // them.
       emitOwnEvents: false,
     });
     socket.ev.on("creds.update", () => {
@@ -242,38 +335,123 @@ export function createChannel(
     socket.connect().catch(() => undefined);
   }
 
-  async function pair() {
-    await (started ??= start(true));
-    if (online) {
-      await saving;
-      const peer = jidNormalizedUser(creds.me.id);
-      return { state: "paired", peer, cursor: "0" };
-    }
-    let components = [unreachable ? OFFLINE : CONNECTING];
-    if (qr) components = [{ type: "qr", value: qr }, SCAN];
-    if (failure) components = [failure];
-    return { state: "waiting", challenge: { type: "view", components } };
+  function pairingView() {
+    if (failure) return [failure];
+    if (qr) return [{ type: "qr", value: qr }, SCAN];
+    if (!online) return [unreachable ? OFFLINE : CONNECTING];
+    const number = jidNormalizedUser(creds.me.id).split("@")[0];
+    const link = `https://wa.me/${number}?text=${code}`;
+    return [
+      ...(wrongSender ? [WRONG_SENDER] : []),
+      { type: "qr", value: link },
+      { ...CONFIRM, value: code },
+      { type: "link", value: link },
+    ];
   }
 
-  async function receive({ peer, cursor }) {
+  async function pair() {
+    await (started ??= start(true));
+    if (online && owner) {
+      await saving;
+      return { state: "paired", peer: owner.peer, cursor: "0" };
+    }
+    const challenge = { type: "view", components: pairingView() };
+    return { state: "waiting", challenge };
+  }
+
+  // A file can only be downloaded while the network works.
+  function nextMessage() {
+    const message = inbox.next();
+    return message?.media && !online ? undefined : message;
+  }
+
+  async function receive({ peer, cursor, accepts_media }) {
     const signal = AbortSignal.timeout(CALL_MS);
+    const begin = Date.now();
     await (started ??= start(false));
-    const message = await until(() => failure || inbox.next(cursor), signal);
+    void markRead(inbox.confirm(cursor));
+    const message = await until(() => failure || nextMessage(), signal);
     if (failure) return { state: "failed" };
-    if (message) {
+    // A download gets a whole call, not the rest of this one.
+    if (message?.media && Date.now() - begin > 1_000) return { state: "idle" };
+    const content =
+      message && (await contentOf(message, accepts_media, signal));
+    if (content) {
+      failedDownloads = 0;
       return {
         state: "message",
         peer,
         external_id: message.id,
-        text: message.text,
         cursor: String(message.position),
+        ...content,
       };
     }
     const outage = !online && Date.now() - offlineSince > OUTAGE_MS;
     return { state: outage ? "failed" : "idle" };
   }
 
-  async function deliver(peer, content) {
+  // Returns nothing when the download is worth another attempt.
+  async function contentOf({ text, media }, accepted, signal) {
+    if (!media) return { text };
+    let reason = "Update Linger to receive it.";
+    if (accepted) {
+      reason = "It is larger than 1 MB.";
+      if (media.bytes <= MAX_MEDIA_BYTES) {
+        try {
+          const data = await fetchMedia(media, signal);
+          if (data)
+            return {
+              text,
+              filename: media.filename,
+              media_type: media.mediaType,
+              data_base64: data.toString("base64"),
+            };
+        } catch {
+          failedDownloads += 1;
+          if (failedDownloads < DOWNLOAD_ATTEMPTS) {
+            await delay(failedDownloads * 500);
+            return undefined;
+          }
+          reason = "The download failed. Ask for it again.";
+        }
+      }
+    }
+    return { text: `${missing(media.name, reason)}\n${text}`.trim() };
+  }
+
+  // Returns nothing for a file that is larger than the sender said.
+  async function fetchMedia({ kind, mediaKey, directPath, url }, signal) {
+    const chunks = [];
+    let bytes = 0;
+    const file = { mediaKey, directPath, url };
+    for await (const chunk of await download(file, kind, {
+      options: { signal },
+    })) {
+      bytes += chunk.length;
+      if (bytes > MAX_MEDIA_BYTES) return undefined;
+      chunks.push(chunk);
+    }
+    return Buffer.concat(chunks);
+  }
+
+  async function setTyping({ active }) {
+    clearInterval(typing);
+    await (started ??= start(false));
+    if (!online) return { state: "rejected" };
+    const show = (presence) =>
+      socket.sendPresenceUpdate(presence, owner.jids[0]).catch(() => undefined);
+    await show(active ? "composing" : "paused");
+    if (active) {
+      const end = Date.now() + TYPING_LIMIT_MS;
+      typing = setInterval(() => {
+        if (Date.now() > end) clearInterval(typing);
+        else if (online) void show("composing");
+      }, TYPING_MS).unref();
+    }
+    return { state: "sent" };
+  }
+
+  async function deliver(content) {
     const late = delay(CALL_MS, "unknown", { ref: false });
     await (started ??= start(false));
     const reconnected = AbortSignal.timeout(RECONNECT_MS);
@@ -282,7 +460,7 @@ export function createChannel(
     const answer = new Promise((resolve) => answers.set(messageId, resolve));
     try {
       const sent = socket
-        .sendMessage(peer, content, { messageId })
+        .sendMessage(owner.jids[0], content, { messageId })
         .then(() => answer);
       return { state: await Promise.race([sent, late]) };
     } catch {
@@ -295,14 +473,12 @@ export function createChannel(
   return {
     "channel/pair": pair,
     "channel/receive": receive,
-    // Both sides of this chat look alike, so name the sender.
-    "channel/send": ({ peer, text }) =>
-      deliver(peer, { text: `*Another Me*\n${text}`, linkPreview: null }),
-    "channel/send_media": ({ peer, filename, media_type, data_base64 }) => {
+    "channel/typing": setTyping,
+    "channel/send": ({ text }) => deliver({ text, linkPreview: null }),
+    "channel/send_media": ({ filename, media_type, data_base64 }) => {
       const data = Buffer.from(data_base64, "base64");
       const mimetype = media_type || "application/octet-stream";
       return deliver(
-        peer,
         /^image\/(jpeg|png)$/.test(mimetype)
           ? { image: data, mimetype }
           : { document: data, mimetype, fileName: filename },

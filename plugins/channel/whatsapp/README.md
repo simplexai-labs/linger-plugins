@@ -1,14 +1,15 @@
 # WhatsApp for Linger
 
-Scan a QR code with WhatsApp on your phone, then talk to your Another Me in the chat with yourself. There is no API key and no second phone number.
+Give your Another Me its own WhatsApp number. Link the number by scanning a QR code, then chat with Another Me from your own WhatsApp, as you would with anyone else. There is no API key.
 
-The plugin links this Computer to your account the way WhatsApp Web does, with the open-source library [Baileys](https://github.com/WhiskeySockets/Baileys).
+The plugin links this Computer to the separate account the way WhatsApp Web does, with the open-source library [Baileys](https://github.com/WhiskeySockets/Baileys).
 
-> **Not an official WhatsApp integration.** WhatsApp's [terms do not allow unofficial apps](https://faq.whatsapp.com/1217634902127718), and it can restrict or ban accounts that use them. Do not link an account you cannot afford to lose.
+> **Not an official WhatsApp integration.** WhatsApp's [terms do not allow unofficial apps](https://faq.whatsapp.com/1217634902127718), and it can restrict or ban accounts that use them. Use a number you can afford to lose, never your own.
 
 ## Before you start
 
-- **WhatsApp** on your phone, with room for one more linked device. WhatsApp allows four.
+- **A separate number for Another Me**, registered in WhatsApp or WhatsApp Business. WhatsApp can keep [two accounts on one phone](https://faq.whatsapp.com/1068436057886812). The number needs room for one more linked device. WhatsApp allows four.
+- **Your own WhatsApp** on another number, to chat with Another Me.
 - **Node.js** 22 or later. Behind a proxy, use 24.14 or later in version 24, or 25.4 or later.
 - **macOS or Linux.** WhatsApp works while this Computer is on and Linger is running.
 
@@ -16,39 +17,45 @@ The plugin links this Computer to your account the way WhatsApp Web does, with t
 
 1. In Linger, open **Settings → Plugins** and add WhatsApp. Turn on **Allow unverified local plugins** if it is off, then enable the plugin.
 2. Open **Settings → Channels** and turn on WhatsApp. Linger shows a QR code and renews it when it expires.
-3. In WhatsApp on your phone, open **Linked devices**, tap **Link a device** and scan the code. Linger appears in the list of linked devices.
-4. In WhatsApp, start a new chat and choose yourself at the top of your contacts. Another Me answers there, and its replies start with **Another Me**.
+3. In the WhatsApp account **with the separate number**, open **Linked devices**, tap **Link a device** and scan the code.
+4. Linger now shows a second QR code. Scan it with the camera of **your own phone** and send the message that it opens. This tells Another Me who you are.
+5. Continue in the same chat. Another Me answers there.
 
 ## What works
 
 | | You → Another Me | Another Me → you |
 | --- | --- | --- |
 | Text | Yes | Yes, long replies arrive in parts |
-| Images and files | Only the caption. Another Me is told what is missing. | Up to 512 KB. For larger ones, you get a note to open Linger. |
-| Voice messages, stickers and videos | Another Me is told what is missing. | Sent as files |
+| Images and files | Up to 1 MB | Up to 512 KB. For larger ones, you get a note to open Linger. |
+| Voice messages | Up to 1 MB. Linger turns them into text. | Sent as files |
+| Stickers and videos | Up to 1 MB, as files | Sent as files |
+| Locations, contacts and polls | Another Me is told what is missing. | No |
 | Reactions, edits and deletions | Ignored | No |
 
-- Replies are sent from your own account, so your phone may not notify you about them.
-- There is no typing indicator.
+- WhatsApp shows that Another Me is typing until it answers, for at most five minutes.
+- Images, files and voice messages need a Linger version that passes them on. With an older one, Another Me is told what is missing.
+- To get the words of a voice message, set up speech recognition in Linger. Without it, Another Me gets only the recording.
 - If this Computer was off, Another Me answers waiting messages when it is back.
-- Do not link a second assistant that answers in the same chat, such as OpenClaw or Hermes. The two would answer each other.
+- While Linger is connected, the separate account shows as online, and its phone may not show notifications.
 
 ## Permissions and data
 
-- A linked device can access your whole WhatsApp account. This plugin uses only the chat with yourself. It skips every other chat and group before decrypting it, and it does not download your chat history.
-- The login is saved in Linger's data folder on this Computer. It is not encrypted there, so anyone who can read your files can use your WhatsApp account.
-- Your messages to yourself go to your Linger server and to the model that Another Me uses.
+- **Only you can talk to Another Me.** It ignores everyone else who writes to the number, all groups, and messages sent from the number itself.
+- A linked device can access the whole WhatsApp account of the separate number. The plugin does not download its chat history.
+- The login is saved in Linger's data folder on this Computer. It is not encrypted there, so anyone who can read your files can use the separate account. Messages wait in the same folder until Linger has them.
+- Your messages and files go to your Linger server and to the model that Another Me uses. Voice messages also go to the speech recognition you set up in Linger.
 - The plugin connects only to WhatsApp's servers.
 
 ## If something goes wrong
 
 - **No QR code appears.** Check that this Computer can open `web.whatsapp.com`.
+- **Linger says that the linked number sent the code itself.** Send it from your own WhatsApp. If you linked your own number by mistake, log out Linger under **Linked devices** on your phone and start again with the separate number.
 - **WhatsApp asks for a passkey.** WhatsApp sometimes adds this step, and the plugin does not support it yet.
-- **The channel shows an error.** Linger reconnects by itself after an outage. If the error stays, the link has ended, because you removed the device or did not use your phone for 14 days. Select **Reconnect** in **Settings → Channels** and scan a new code.
+- **The channel shows an error.** Linger reconnects by itself after an outage. If the error stays, the link has ended, because the device was removed or the phone with the separate number was not used for 14 days. Select **Reconnect** in **Settings → Channels** and set it up again.
 
 ## Remove
 
-Disconnect WhatsApp in **Settings → Channels**. This deletes the saved login. Then open **Linked devices** on your phone, tap Linger and log it out. You can uninstall the plugin in **Settings → Plugins**.
+Disconnect WhatsApp in **Settings → Channels**. This deletes the saved login. Then open **Linked devices** in the separate account, tap Linger and log it out. You can uninstall the plugin in **Settings → Plugins**.
 
 ## About this package
 

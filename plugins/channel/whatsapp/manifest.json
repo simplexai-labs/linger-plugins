@@ -3,7 +3,7 @@
   "name": "WhatsApp",
   "manifest_version": 1,
   "plugin_version": "1.0.0",
-  "description": "Link WhatsApp with a QR code and talk to Another Me in the chat with yourself.",
+  "description": "Give Another Me its own WhatsApp number. Link it with a QR code and chat from your own account.",
   "platforms": ["macos", "linux"],
   "requirements": ["node"],
   "docs_url": "https://faq.whatsapp.com/1317564962315842",
@@ -14,7 +14,7 @@
       "transport": "stdio",
       "command": "channel.mjs",
       "max_text_chars": 4096,
-      "capabilities": ["text", "image", "file"]
+      "capabilities": ["text", "typing", "image", "file"]
     }
   ]
 }

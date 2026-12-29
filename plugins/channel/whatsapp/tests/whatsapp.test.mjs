@@ -10,13 +10,18 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createChannel } from "../bin/whatsapp.mjs";
 
 const ME = { id: "15551234567:7@s.whatsapp.net", lid: "99887766:7@lid" };
-const PEER = "15551234567@s.whatsapp.net";
+const PEER = "+15557654321";
+const OWNER = {
+  remoteJid: "55443322@lid",
+  remoteJidAlt: "15557654321@s.whatsapp.net",
+};
+const STRANGER = "15550001111@s.whatsapp.net";
 
 // Stands in for the Baileys socket. The test plays the part of WhatsApp.
 function setup(t) {
   const home = mkdtempSync(join(tmpdir(), "whatsapp-test-"));
   t.after(() => rmSync(home, { recursive: true, force: true }));
-  const fake = { home, sockets: [], sent: [], answer: {} };
+  const fake = { home, sockets: [], sent: [], read: [], shown: [], answer: {} };
   function connect(config) {
     const socket = {
       config,
@@ -33,6 +38,12 @@ function setup(t) {
             }),
           );
       },
+      async readMessages(keys) {
+        fake.read.push(...keys);
+      },
+      async sendPresenceUpdate(...presence) {
+        fake.shown.push(presence);
+      },
     };
     fake.sockets.push(socket);
     return socket;
@@ -40,6 +51,7 @@ function setup(t) {
   fake.start = () =>
     createChannel(home, {
       connect,
+      download: (...file) => fake.download(...file),
       webVersion: async () => ({ version: [2, 3000, 1] }),
     });
   fake.update = (update) =>
@@ -58,17 +70,16 @@ function setup(t) {
   fake.message = (id, message, key = {}) =>
     fake.sockets.at(-1).ev.emit("messages.upsert", {
       type: "notify",
-      messages: [
-        { key: { id, fromMe: true, remoteJid: PEER, ...key }, message },
-      ],
+      messages: [{ key: { id, fromMe: false, ...OWNER, ...key }, message }],
     });
   fake.say = (id, text, key) => fake.message(id, { conversation: text }, key);
   return fake;
 }
 
 const pair = (channel) => channel["channel/pair"]({});
+const view = async (channel) => (await pair(channel)).challenge.components;
 const receive = (channel, cursor) =>
-  channel["channel/receive"]({ peer: PEER, cursor });
+  channel["channel/receive"]({ peer: PEER, cursor, accepts_media: true });
 const send = (channel, text = "Hi") =>
   channel["channel/send"]({ peer: PEER, text });
 
@@ -77,33 +88,53 @@ async function paired(t) {
   const channel = fake.start();
   await pair(channel);
   fake.link();
+  const { value: code } = (await view(channel)).find((part) => part.label);
+  fake.say("code", code);
   assert.equal((await pair(channel)).state, "paired");
   return { fake, channel };
 }
 
-test("shows a code, renews it and pairs after the scan", async (t) => {
+test("links the separate number, then learns who the owner is", async (t) => {
   const fake = setup(t);
   const channel = fake.start();
-  const view = async () => (await pair(channel)).challenge.components;
 
-  assert.match((await view())[0].label, /^Connecting/);
+  assert.match((await view(channel))[0].label, /^Connecting/);
   fake.update({ qr: "code-1" });
-  const [qr, help] = await view();
+  const [qr, help] = await view(channel);
   assert.deepEqual(qr, { type: "qr", value: "code-1" });
-  assert.match(help.label, /Linked devices/);
-  assert.ok(help.translations.zh);
-  assert.ok([...help.label].length <= 256);
+  assert.match(help.label, /separate number.*Linked devices/);
   fake.update({ qr: "code-2" });
-  assert.equal((await view())[0].value, "code-2");
-
+  assert.equal((await view(channel))[0].value, "code-2");
   fake.close(515);
-  assert.match((await view())[0].label, /^Connecting/);
+  assert.match((await view(channel))[0].label, /^Connecting/);
+
   fake.link();
+  const [chat, confirm, link] = await view(channel);
+  const code = confirm.value;
+  assert.match(code, /^\d{8}$/);
+  assert.equal(chat.value, `https://wa.me/15551234567?text=${code}`);
+  assert.deepEqual(link, { type: "link", value: chat.value });
+
+  // Only the code counts, and only from another account.
+  fake.say("1", "Hello", { remoteJid: STRANGER, remoteJidAlt: undefined });
+  assert.equal((await view(channel)).length, 3);
+  fake.say("2", code, { fromMe: true });
+  const [wrong, ...rest] = await view(channel);
+  assert.equal(wrong.tone, "error");
+  assert.match(wrong.label, /linked number/);
+  assert.equal(rest.length, 3);
+  for (const part of [help, confirm, wrong]) {
+    assert.ok(part.translations.zh);
+    assert.ok([...part.label].length <= 256, part.label);
+  }
+
+  fake.say("3", ` ${code} `);
   assert.deepEqual(await pair(channel), {
     state: "paired",
     peer: PEER,
     cursor: "0",
   });
+  assert.deepEqual(fake.read, [{ remoteJid: OWNER.remoteJid, id: "3" }]);
   assert.ok(existsSync(join(fake.home, "session", "creds.json")));
   assert.equal(fake.sockets.length, 1);
 });
@@ -132,55 +163,178 @@ test("explains why pairing does not work", async (t) => {
   );
 });
 
-test("reads only the chat with yourself", async (t) => {
+test("listens only to the owner", async (t) => {
   const { fake, channel } = await paired(t);
-  const { shouldIgnoreJid, shouldSyncHistoryMessage, emitOwnEvents } =
-    fake.sockets[0].config;
-  for (const own of [PEER, ME.id, "99887766@lid"])
-    assert.equal(shouldIgnoreJid(own), false);
+  const { shouldIgnoreJid, shouldSyncHistoryMessage } = fake.sockets[0].config;
+  assert.equal(shouldIgnoreJid(OWNER.remoteJid), false);
   for (const other of [
-    "15557654321@s.whatsapp.net",
     "120363000000000000@g.us",
     "status@broadcast",
+    "120363000000000000@newsletter",
   ])
     assert.equal(shouldIgnoreJid(other), true);
   assert.equal(shouldSyncHistoryMessage({}), false);
-  assert.equal(emitOwnEvents, false);
 
-  fake.say("1", "To a friend", { remoteJid: "15557654321@s.whatsapp.net" });
-  fake.say("2", "From a friend", { fromMe: false });
-  fake.say("3", "To myself", { remoteJid: "99887766@lid" });
+  fake.say("1", "From a stranger", {
+    remoteJid: STRANGER,
+    remoteJidAlt: undefined,
+  });
+  fake.say("2", "Typed on the linked phone", { fromMe: true });
+  // WhatsApp can name the same account by its number only.
+  const number = { remoteJid: OWNER.remoteJidAlt, remoteJidAlt: undefined };
+  fake.say("3", "From the owner", number);
   assert.deepEqual(await receive(channel, "0"), {
     state: "message",
     peer: PEER,
     external_id: "3",
-    text: "To myself",
+    text: "From the owner",
     cursor: "1",
   });
+  assert.equal(fake.read.at(-1).id, "code");
+  receive(channel, "1");
+  await delay(5);
+  assert.deepEqual(fake.read.at(-1), { remoteJid: number.remoteJid, id: "3" });
 });
 
-test("names what it cannot receive and skips reactions", async (t) => {
+test("receives images, voice messages and files", async (t) => {
   const { fake, channel } = await paired(t);
+  const requests = [];
+  fake.download = async ({ mediaKey, directPath }, kind) => {
+    requests.push([mediaKey, directPath, kind]);
+    return [Buffer.from("da"), Buffer.from("ta")];
+  };
+  const file = {
+    mediaKey: Buffer.from("key"),
+    directPath: "/v/file",
+    fileLength: { toString: () => "4", valueOf: () => 4 },
+  };
+  fake.message("1", {
+    imageMessage: { ...file, mimetype: "image/jpeg", caption: "Look" },
+  });
+  fake.message("2", {
+    audioMessage: { ...file, mimetype: "audio/ogg; codecs=opus", ptt: true },
+  });
+  fake.message("3", {
+    documentWithCaptionMessage: {
+      message: {
+        documentMessage: {
+          ...file,
+          mimetype: "application/pdf",
+          fileName: "a.pdf",
+        },
+      },
+    },
+  });
+  const data_base64 = Buffer.from("data").toString("base64");
+  const expected = [
+    { text: "Look", filename: "image.jpeg", media_type: "image/jpeg" },
+    { text: "", filename: "audio.ogg", media_type: "audio/ogg" },
+    { text: "", filename: "a.pdf", media_type: "application/pdf" },
+  ];
+  for (const [index, content] of expected.entries())
+    assert.deepEqual(await receive(channel, String(index)), {
+      state: "message",
+      peer: PEER,
+      external_id: String(index + 1),
+      cursor: String(index + 1),
+      ...content,
+      data_base64,
+    });
+  const key = Buffer.from("key").toString("base64");
+  assert.deepEqual(
+    requests,
+    ["image", "audio", "document"].map((kind) => [key, "/v/file", kind]),
+  );
+});
+
+test("says what it could not receive", async (t) => {
+  const { fake, channel } = await paired(t);
+  const image = { mimetype: "image/jpeg", fileLength: 4 };
   fake.message("1", { reactionMessage: { text: "x" } });
   fake.message("2", { protocolMessage: { type: 0 } });
   fake.message("3", { extendedTextMessage: { text: "With a link" } });
-  fake.message("4", { audioMessage: { ptt: true } });
+  fake.message("4", { locationMessage: {} });
   fake.message("5", {
-    documentWithCaptionMessage: {
-      message: { documentMessage: { fileName: "a.pdf", caption: "Read this" } },
-    },
+    documentMessage: { fileName: "a.pdf", caption: "Read", fileLength: 2e6 },
   });
+  fake.message("6", { imageMessage: image });
+  fake.message("7", { imageMessage: image });
+
+  const tooMuch = [Buffer.alloc(1024 * 1024), Buffer.alloc(1)];
+  let downloads = 0;
+  fake.download = async () => {
+    downloads += 1;
+    if (downloads === 1) return tooMuch;
+    throw new Error("404");
+  };
   const texts = [];
-  for (let cursor = "0"; texts.length < 3; ) {
+  for (let cursor = "0"; texts.length < 5;) {
     const message = await receive(channel, cursor);
+    if (message.state === "idle") continue;
+    assert.equal(message.data_base64, undefined);
     texts.push(message.text);
     cursor = message.cursor;
   }
   assert.deepEqual(texts, [
     "With a link",
-    "[WhatsApp voice message not received. This channel receives text only.]",
-    '[WhatsApp file "a.pdf" not received. This channel receives text only.]\nRead this',
+    "[WhatsApp location not received. This channel does not support it.]",
+    '[WhatsApp file "a.pdf" not received. It is larger than 1 MB.]\nRead',
+    "[WhatsApp image not received. It is larger than 1 MB.]",
+    "[WhatsApp image not received. The download failed. Ask for it again.]",
   ]);
+  assert.equal(downloads, 4);
+
+  // An older Linger does not ask for attachments.
+  fake.message("8", { imageMessage: { ...image, caption: "Look" } });
+  const { text } = await channel["channel/receive"]({
+    peer: PEER,
+    cursor: "5",
+  });
+  assert.equal(
+    text,
+    "[WhatsApp image not received. Update Linger to receive it.]\nLook",
+  );
+});
+
+test("downloads a file only while it is connected", async (t) => {
+  const { fake, channel } = await paired(t);
+  fake.download = async () => [Buffer.from("data")];
+  fake.close(428);
+  fake.message("1", { imageMessage: { mimetype: "image/png", fileLength: 4 } });
+  const waiting = receive(channel, "0");
+  await delay(20);
+  fake.update({ connection: "open" });
+  assert.equal((await waiting).filename, "image.png");
+
+  // After a long wait, the download starts in the next call.
+  const late = receive(channel, "1");
+  await delay(1_100);
+  fake.message("2", { imageMessage: { mimetype: "image/png", fileLength: 4 } });
+  assert.equal((await late).state, "idle");
+  assert.equal((await receive(channel, "1")).external_id, "2");
+});
+
+test("shows that Another Me is typing until it answers", async (t) => {
+  const { fake, channel } = await paired(t);
+  t.mock.timers.enable({ apis: ["Date", "setInterval"], now: Date.now() });
+  const type = (active) => channel["channel/typing"]({ peer: PEER, active });
+  const composing = () =>
+    fake.shown.filter(([presence]) => presence === "composing").length;
+  assert.deepEqual(await type(true), { state: "sent" });
+  assert.deepEqual(fake.shown, [["composing", OWNER.remoteJid]]);
+  t.mock.timers.tick(20_000);
+  assert.equal(composing(), 3);
+  await type(false);
+  assert.equal(fake.shown.at(-1)[0], "paused");
+  t.mock.timers.tick(20_000);
+  assert.equal(composing(), 3);
+
+  // Linger sends nothing when Another Me ends without an answer.
+  await type(true);
+  for (let i = 0; i < 120; i += 1) t.mock.timers.tick(10_000);
+  assert.equal(composing(), 34);
+  fake.close(428);
+  assert.deepEqual(await type(true), { state: "rejected" });
 });
 
 test("keeps messages until Linger confirms them", async (t) => {
@@ -245,7 +399,7 @@ test("reports what happened to a reply", async (t) => {
   const { fake, channel } = await paired(t);
   assert.deepEqual(await send(channel), { state: "sent" });
   assert.deepEqual(fake.sent, [
-    { jid: PEER, text: "*Another Me*\nHi", linkPreview: null },
+    { jid: OWNER.remoteJid, text: "Hi", linkPreview: null },
   ]);
   fake.answer = { error: "479" };
   assert.deepEqual(await send(channel), { state: "rejected" });
@@ -274,10 +428,15 @@ test("sends images and files", async (t) => {
   assert.deepEqual(await media("", "c.bin"), { state: "sent" });
   const data = Buffer.from("data");
   assert.deepEqual(fake.sent, [
-    { jid: PEER, image: data, mimetype: "image/png" },
-    { jid: PEER, document: data, mimetype: "image/svg+xml", fileName: "b.svg" },
+    { jid: OWNER.remoteJid, image: data, mimetype: "image/png" },
     {
-      jid: PEER,
+      jid: OWNER.remoteJid,
+      document: data,
+      mimetype: "image/svg+xml",
+      fileName: "b.svg",
+    },
+    {
+      jid: OWNER.remoteJid,
       document: data,
       mimetype: "application/octet-stream",
       fileName: "c.bin",
