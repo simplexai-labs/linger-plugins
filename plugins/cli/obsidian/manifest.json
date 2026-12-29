@@ -1,0 +1,10 @@
+{
+  "id": "obsidian",
+  "name": "Obsidian",
+  "manifest_version": 1,
+  "plugin_version": "1.0.0",
+  "description": "Search, read, create and manage notes in your Obsidian vaults through the official Obsidian CLI.",
+  "platforms": ["macos", "linux", "windows"],
+  "requirements": ["obsidian"],
+  "docs_url": "https://obsidian.md/help/cli"
+}
