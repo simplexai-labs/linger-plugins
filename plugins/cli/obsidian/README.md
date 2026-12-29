@@ -6,7 +6,7 @@ Work with your local [Obsidian](https://obsidian.md/) vaults from Linger Agents 
 
 - **Obsidian Desktop** with the 1.12.7 installer or later, running on this Computer with your vault available.
 - **Obsidian CLI enabled** in Obsidian: open **Settings → General**, turn on **Command line interface**, and finish the registration prompt.
-- **macOS, Linux or Windows.** On macOS registration creates `/usr/local/bin/obsidian`; on Linux it copies the binary to `~/.local/bin/obsidian` (ensure `~/.local/bin` is on your `PATH`); on Windows it adds the `Obsidian.com` redirector to your user `PATH`.
+- **macOS.** Registration creates a symlink at `/usr/local/bin/obsidian`. (This package currently declares macOS only, matching the tested platform.)
 
 ## Set up
 
@@ -26,6 +26,7 @@ Work with your local [Obsidian](https://obsidian.md/) vaults from Linger Agents 
 
 - The plugin ships only a manifest, an icon and an Agent Skill (`obsidian-cli`). It bundles no executable binaries and downloads no npm packages.
 - When you ask an Agent to work with Obsidian, the Agent runs local `obsidian` commands on your Computer as your user against the running Obsidian desktop app.
+- The skill instructs Agents to pass note text and queries literally (single-quoted, never double-quoted in Bash/zsh), always pass an explicit `file=` or `path=` when modifying, deleting or publishing notes, and ask for explicit confirmation before running high-risk commands (`eval`, `dev:cdp`, `command`, `plugin:*`, `theme:*`, `publish:*`, `sync:*`, `overwrite`, or `delete ... permanent`).
 - The plugin itself does not make network requests or send vault data to any third-party service. Note contents that an Agent reads become part of your Linger conversation and are processed by the AI model configured for that Agent.
 - No credentials or API keys are stored by this plugin.
 
