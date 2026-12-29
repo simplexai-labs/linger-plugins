@@ -1,0 +1,6 @@
+{
+  "private": true,
+  "type": "module",
+  "dependencies": { "baileys": "7.3.1" },
+  "devDependencies": { "esbuild": "0.28.1" }
+}
