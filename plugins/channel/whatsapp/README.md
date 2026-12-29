@@ -64,4 +64,4 @@ Disconnect WhatsApp in **Settings → Channels**. This deletes the saved login a
 - `bin/baileys*` is Baileys 7.3.1 with its dependencies in one file, because Linger does not install packages for channels. Their licenses are in `bin/baileys-licenses.txt`. To rebuild the files, run `docs/baileys/build.sh`. The same lockfile gives the same files.
 - To run the tests, use `node --test plugins/channel/whatsapp/tests/*.test.mjs`. They need no account.
 
-Linger maintains this plugin. It is not affiliated with or endorsed by WhatsApp or Meta, and the name only identifies the service. The package has no logo, because WhatsApp offers its logo files only to people who accept its [brand terms](https://www.meta.com/brand/resources/whatsapp/whatsapp-brand/).
+Linger maintains this plugin. It is not affiliated with or endorsed by WhatsApp or Meta, and uses the name and icon only to identify the service. `icon.svg` is the [icon of whatsapp.com](https://static.whatsapp.net/rsrc.php/y1/r/FJbTMJqMap7.svg) with its color moved from a style rule to `fill`. WhatsApp names and logos belong to Meta.
