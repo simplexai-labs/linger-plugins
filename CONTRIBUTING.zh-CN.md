@@ -92,7 +92,7 @@ CLI 插件是一个技能，告诉 Agent 该运行哪些命令。从 [CLI 模板
 
 ## 编写频道插件
 
-频道把一个私聊接入用户的 Another Me。从 [频道模板](templates/channel/) 开始，模板已经处理好消息的读写，不需要频道协议中提到的辅助文件和打包脚本。只需实现三个方法：
+频道把一个私聊接入用户的 Another Me。从 [频道模板](templates/channel/) 开始，模板已经处理好消息的读写，不需要频道协议中提到的辅助文件和打包脚本。[WhatsApp](plugins/channel/whatsapp/) 是一个完整示例，包含 API 密钥、附件和测试。只需实现三个方法：
 
 | 方法 | `params` 示例 | `result` 示例 |
 | --- | --- | --- |

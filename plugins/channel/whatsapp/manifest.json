@@ -1,0 +1,28 @@
+{
+  "id": "whatsapp",
+  "name": "WhatsApp",
+  "manifest_version": 1,
+  "plugin_version": "1.0.0",
+  "description": "Chat with Another Me in WhatsApp through an agent you create in the app.",
+  "platforms": ["macos", "linux"],
+  "requirements": ["node"],
+  "docs_url": "https://faq.whatsapp.com/1022679690578731",
+  "channels": [
+    {
+      "id": "agent",
+      "name": "WhatsApp",
+      "transport": "stdio",
+      "command": "channel.mjs",
+      "max_text_chars": 4096,
+      "capabilities": ["text", "image", "file", "typing"]
+    }
+  ],
+  "allowed_env": [
+    {
+      "key": "WHATSAPP_AGENT_API_KEY",
+      "label": "WhatsApp agent API key",
+      "secret": true,
+      "required": true
+    }
+  ]
+}

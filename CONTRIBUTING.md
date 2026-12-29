@@ -166,8 +166,9 @@ A CLI plugin is a skill that tells the Agent which commands to run. Start from t
 
 A channel connects one private conversation to the owner's Another Me. Start from the
 [channel template](templates/channel/), which already reads and writes the messages.
-You do not need the helper or bundler that the channel contract mentions. Fill in
-three handlers:
+You do not need the helper or bundler that the channel contract mentions.
+[WhatsApp](plugins/channel/whatsapp/) is a complete example with an API key, attachments
+and tests. Fill in three handlers:
 
 | Method | Example `params` | Example `result` |
 | --- | --- | --- |
