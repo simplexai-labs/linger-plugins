@@ -49,7 +49,7 @@ The plugin links this Computer to the separate account the way WhatsApp Web does
 ## If something goes wrong
 
 - **No QR code appears.** Check that this Computer can open `web.whatsapp.com`.
-- **Linger says that you entered the linked number.** Enter your own number instead. If you linked your own number by mistake, log out Linger under **Linked devices** on your phone and start again with the separate number.
+- **Linger says that you entered the linked number.** If you scanned the code with your own WhatsApp, select **Sign out and scan again** and use the separate number. Otherwise, select **Enter another number**.
 - **You entered the wrong number.** Disconnect WhatsApp in **Settings → Channels** and set it up again.
 - **WhatsApp asks for a passkey.** WhatsApp sometimes adds this step, and the plugin does not support it yet.
 - **The channel shows an error.** Linger reconnects by itself after an outage. If the error stays, the link has ended, because the device was removed or the phone with the separate number was not used for 14 days. Select **Reconnect** in **Settings → Channels** and set it up again.

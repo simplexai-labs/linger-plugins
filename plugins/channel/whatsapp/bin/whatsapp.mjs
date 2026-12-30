@@ -71,9 +71,19 @@ const UNKNOWN_NUMBER = notice(
 );
 const LINKED_NUMBER = notice(
   "error",
-  "This is the number you just linked for Linger. Enter your own number. If you linked your own number by mistake, close this window, log out Linger under Linked devices in WhatsApp and start again.",
-  "这是你刚刚为 Linger 关联的号码。请输入你自己的号码。如果你误关联了自己的号码，请关闭此窗口，在 WhatsApp 的“已关联的设备”中退出 Linger，然后重新开始。",
+  "You entered the number you just linked for Linger. If you scanned the code with your own WhatsApp, sign out and scan again with the separate number. Otherwise, enter your own number.",
+  "你填写的是刚刚为 Linger 关联的号码。如果你是用自己的 WhatsApp 扫的码，请退出后用专用号码重新扫码；否则请填写你自己的号码。",
 );
+const SCAN_AGAIN = {
+  value: "scan-again",
+  label: "Sign out and scan again",
+  translations: { zh: "退出并重新扫码" },
+};
+const ENTER_AGAIN = {
+  value: "enter-again",
+  label: "Enter another number",
+  translations: { zh: "重新填写号码" },
+};
 const GREETING = {
   en: "Connected. You can chat with Linger here.",
   zh: "已连接，你可以在这里和 Linger 聊天。",
@@ -281,7 +291,9 @@ export function createChannel(
         failure = REFUSED;
         // These keys are useless now. Without them, the next start does not
         // try to sign in again.
-        void saving?.then(() => rm(session, { recursive: true, force: true }));
+        saving = saving?.then(() =>
+          rm(session, { recursive: true, force: true }),
+        );
       }
     }
     changes.emit("change");
@@ -364,10 +376,14 @@ export function createChannel(
   function pairingView() {
     if (failure) return [failure];
     if (creds.me && !number)
-      return problem
-        ? [problem, ASK_NUMBER]
-        : [{ ...LINKED, value: account() }, OWN_NUMBER, ASK_NUMBER];
-    if (qr) return [{ type: "qr", value: qr }, SCAN];
+      return [
+        { ...LINKED, value: account() },
+        problem ?? OWN_NUMBER,
+        problem === LINKED_NUMBER
+          ? { type: "confirm", options: [SCAN_AGAIN, ENTER_AGAIN] }
+          : ASK_NUMBER,
+      ];
+    if (qr) return [SCAN, { type: "qr", value: qr }];
     return [unreachable ? OFFLINE : CONNECTING];
   }
 
@@ -397,9 +413,26 @@ export function createChannel(
     number = undefined;
   }
 
+  // Signs out the account that was linked by mistake and starts over.
+  async function scanAgain() {
+    await disconnect();
+    // Baileys reports the sign-out as a refused login, and onConnection deletes
+    // that login. Without the report, Linger ends this pairing and offers a new
+    // one, so no unknown login stays behind.
+    if (!(await until(() => failure, AbortSignal.timeout(RECONNECT_MS))))
+      throw new Error("WhatsApp did not confirm the sign-out");
+    await saving;
+    failure = undefined;
+    problem = undefined;
+    unreachable = false;
+    await (started = start(true));
+  }
+
   async function pair({ verify_code, language }) {
     await (started ??= start(true));
-    if (verify_code) {
+    if (verify_code === SCAN_AGAIN.value) await scanAgain();
+    else if (verify_code === ENTER_AGAIN.value) problem = undefined;
+    else if (verify_code) {
       number = parseNumber(verify_code);
       problem = number ? undefined : INVALID_NUMBER;
     }
