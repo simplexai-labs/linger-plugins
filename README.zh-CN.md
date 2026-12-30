@@ -45,7 +45,7 @@
 | 连接工具服务 | [MCP](templates/mcp/) | 保留在线服务并填写地址，或保留本机服务并填写 npm 包 |
 | 让 Agent 使用命令行工具 | [CLI + 技能](templates/cli/) | 用 `requirements` 声明所需 CLI，写清安装命令、用法与登录来源 |
 | 教 Agent 一套工作方法 | [技能](templates/skill/) | 编辑 SKILL.md 中的操作说明 |
-| 绑定外部私聊 | [频道](templates/channel/) | 声明支持的系统和机器人令牌，在随包提供的程序中实现配对和消息收发。完整示例见 [WhatsApp](plugins/channel/whatsapp/) |
+| 绑定外部私聊 | [频道](templates/channel/) | 声明支持的系统，在随包提供的程序中实现配对和消息收发。完整示例见 [WhatsApp](plugins/channel/whatsapp/) |
 
 模板用于展示插件的文件结构。只有会议纪要技能开箱即用。频道模板在接入实际服务前会拒绝配对和发送。一个插件也可以组合多种能力，放在主要能力所属的分类。
 

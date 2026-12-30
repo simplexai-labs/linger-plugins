@@ -47,7 +47,7 @@ The Meeting Notes skill turns rough notes into decisions and action items. It ne
 | Connect a tool server | [MCP](templates/mcp/) | Keep the hosted server and set its URL, or keep the local one and name its npm package. |
 | Work through a command-line tool | [CLI + Skill](templates/cli/) | List the required CLI in `requirements`, document its install command and usage and declare the sign-in origin. |
 | Teach an agent a workflow | [Skill](templates/skill/) | Edit the instructions in SKILL.md. |
-| Pair a private chat | [Channel](templates/channel/) | Bundle the adapter, declare its platforms and bot token, and implement messaging and pairing. See [WhatsApp](plugins/channel/whatsapp/) for a complete example. |
+| Pair a private chat | [Channel](templates/channel/) | Bundle the adapter, declare its platforms, and implement messaging and pairing. See [WhatsApp](plugins/channel/whatsapp/) for a complete example. |
 
 The templates demonstrate package formats. Only the skill works as-is. The channel refuses pairing and sending until you implement the provider. Combine capabilities in a single package when useful, and put it in the category of its main one.
 

@@ -179,8 +179,10 @@ bundled library and tests. Fill in three handlers:
 - Return `peer`, `external_id` and `cursor` as strings, even if the provider uses numbers.
 - Answer each call within 18 seconds. Return `{"state":"idle"}` when nothing is new,
   with the next `cursor` if you skipped something.
-- `allowed_env` values, such as a bot token, arrive as environment variables. The
-  program may stop between calls, so keep its state in the `LINGER_CHANNEL_HOME` folder.
+- If the owner has to enter something to connect, such as a bot token, ask for it in
+  `channel/pair` with an `input` component, not with `allowed_env`. The next call has the
+  answer in `verify_code`. [Telegram](plugins/channel/telegram/) shows how.
+- The program may stop between calls, so keep its state in the `LINGER_CHANNEL_HOME` folder.
 - `channel/pair` can have a `language`, such as `en` or `zh-CN`. Use it for text your
   plugin sends to the provider itself, such as a greeting. An older Linger does not send it.
 - `node_modules` cannot ship. Bundle npm dependencies into the file under `bin/`.
