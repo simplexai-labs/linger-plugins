@@ -18,7 +18,7 @@ try {
 
 // Telegram has an IPv4 and an IPv6 address. Node.js gives up on the first one
 // after 250 ms, which is too short far away from Telegram's servers.
-net.setDefaultAutoSelectFamilyAttemptTimeout(2_000);
+net.setDefaultAutoSelectFamilyAttemptTimeout(10_000);
 
 const channel = createChannel(
   process.env.LINGER_CHANNEL_HOME,

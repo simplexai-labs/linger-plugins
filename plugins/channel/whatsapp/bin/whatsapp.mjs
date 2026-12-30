@@ -25,7 +25,7 @@ const CALL_MS = 15_000;
 // Only a Linger that waits 170 seconds for a file sends one over 512 KB.
 const SMALL_FILE_BYTES = 512 * 1024;
 const UPLOAD_MS = 160_000;
-const VERSION_MS = 5_000;
+const VERSION_MS = 10_000;
 const RECONNECT_MS = 6_000;
 // Leaves time to start the connection in the same call.
 const PAIR_MS = 8_000;

@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import { Console } from "node:console";
 import http from "node:http";
+import net from "node:net";
 import { createInterface } from "node:readline";
 
 // Only answers may go to stdout. Libraries that log must not break the protocol.
@@ -12,6 +13,10 @@ try {
 } catch {
   // Node.js rejects some proxy types, such as socks5h. Connect directly then.
 }
+
+// WhatsApp has an IPv4 and an IPv6 address. Node.js gives up on the first one
+// after 250 ms, which is too short far away from WhatsApp's servers.
+net.setDefaultAutoSelectFamilyAttemptTimeout(10_000);
 
 const { createChannel } = await import("./whatsapp.mjs");
 const channel = createChannel(process.env.LINGER_CHANNEL_HOME);

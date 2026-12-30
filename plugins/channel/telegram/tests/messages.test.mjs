@@ -4,10 +4,12 @@ import { setTimeout as delay } from "node:timers/promises";
 
 import {
   closedPort,
+  connect,
   newHome,
   open,
   OWNER,
   paired,
+  setup,
   STRANGER,
 } from "./fake-telegram.mjs";
 
@@ -52,6 +54,26 @@ test("waits for messages after a quick first answer", async (t) => {
     fake.sent("getUpdates").map(({ timeout }) => timeout),
     [0, 9],
   );
+});
+
+test("gives a slow network time, but answers before Linger stops waiting", async (t) => {
+  const fake = await setup(t);
+  const channel = open(fake);
+  const timeout = t.mock.method(AbortSignal, "timeout");
+  const limits = () => timeout.mock.calls.map((call) => call.arguments[0]);
+  const pairing = channel.pair();
+  // Both start at once, so together they take no longer than one.
+  assert.deepEqual(limits(), [15_000, 15_000]);
+  await pairing;
+  const { peer, cursor } = await connect(fake, channel);
+  await delay(20);
+  timeout.mock.resetCalls();
+  await channel.receive({ peer, cursor });
+  const waiting = channel.receive({ peer, cursor });
+  assert.equal(limits().length, 2);
+  for (const ms of limits()) assert.ok(ms > 14_000 && ms <= 15_000, `${ms} ms`);
+  fake.push(OWNER, { text: "Done" });
+  await waiting;
 });
 
 test("says hello again when the owner taps Start again", async (t) => {

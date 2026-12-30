@@ -8,7 +8,7 @@ const CALL_MS = 15_000;
 // Only a Linger that waits 170 seconds for a file sends one over 512 KB.
 const SMALL_FILE_BYTES = 512 * 1024;
 const UPLOAD_MS = 160_000;
-const REQUEST_MS = 5_000;
+const DOWNLOAD_MS = 10_000;
 // How long Telegram waits for a message before it answers with none.
 const RECEIVE_SECONDS = 9;
 const PAIR_SECONDS = 4;
@@ -192,7 +192,7 @@ export function createChannel(
   let typing;
 
   // An error has Telegram's code, unless there was no answer at all.
-  async function call(method, params, ms = REQUEST_MS) {
+  async function call(method, params, ms = CALL_MS) {
     const form = params instanceof FormData;
     const response = await fetch(`${api}/bot${token}/${method}`, {
       method: "POST",
@@ -210,9 +210,9 @@ export function createChannel(
     });
   }
 
-  function getUpdates(offset, timeout) {
+  function getUpdates(offset, timeout, ms) {
     const params = { offset, timeout, allowed_updates: ["message"] };
-    return call("getUpdates", params, timeout * 1_000 + REQUEST_MS);
+    return call("getUpdates", params, ms);
   }
 
   function linkView() {
@@ -228,9 +228,13 @@ export function createChannel(
     if (!/^\d+:[\w-]+$/.test(token)) return [BAD_TOKEN];
     try {
       if (!bot) {
-        const me = await call("getMe", {});
+        // Together, because one after the other can take too long for a call.
+        const [me, webhook] = await Promise.all([
+          call("getMe", {}),
+          call("getWebhookInfo", {}),
+        ]);
         // Reading messages would need the webhook of the other service removed.
-        if ((await call("getWebhookInfo", {})).url) return [IN_USE];
+        if (webhook.url) return [IN_USE];
         bot = me;
         return linkView();
       }
@@ -292,7 +296,8 @@ export function createChannel(
       // The first answer must be quick, because it tells Linger that the
       // channel works.
       const seconds = answeredAt && pause <= 0 ? RECEIVE_SECONDS : 0;
-      updates = await getUpdates(Number(cursor), seconds);
+      const left = begin + CALL_MS - Date.now();
+      updates = await getUpdates(Number(cursor), seconds, left);
     } catch (error) {
       if (error.code === 401 || error.code === 404) return { state: "failed" };
       if (error.code === 409) conflictAt = Date.now();
@@ -344,7 +349,7 @@ export function createChannel(
       reason = "It is larger than 1 MB.";
       if (fits(media.file)) {
         // A download gets most of a call, not the rest of this one.
-        if (left < CALL_MS - REQUEST_MS) return undefined;
+        if (left < DOWNLOAD_MS) return undefined;
         try {
           const data = await download(media.file, AbortSignal.timeout(left));
           failedDownloads = 0;
