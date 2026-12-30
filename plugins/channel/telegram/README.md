@@ -1,6 +1,6 @@
 # Telegram for Linger
 
-Chat with your Another Me in Telegram. You create your own bot with Telegram's @BotFather, paste its token into Linger, scan one QR code and tap Start.
+Chat with Linger in Telegram. You create your own bot with Telegram's @BotFather, paste its token into Linger, scan one QR code and tap Start.
 
 The plugin uses only Telegram's official [Bot API](https://core.telegram.org/bots/api). It never signs in to your personal account.
 
@@ -22,29 +22,29 @@ The token is like a password. Anyone who has it controls the bot, so paste it on
 
 ## What works
 
-| | You → Another Me | Another Me → you |
+| | You → Linger | Linger → you |
 | --- | --- | --- |
 | Text | Yes | Yes, as plain text. Long replies arrive in parts. |
-| Images and files | Up to 1 MB. Of an image, Another Me gets the largest size that fits. | Up to 50 MB |
+| Images and files | Up to 1 MB. Of an image, Linger gets the largest size that fits. | Up to 50 MB |
 | Voice messages | Up to 1 MB. Linger turns them into text. | Sent as files |
 | Videos | Up to 1 MB, as files | Sent as files |
 | Stickers, locations and contacts | As text, such as the sticker's emoji | No |
-| Polls, stories and messages with headings or tables | Another Me is told what is missing. | No |
+| Polls, stories and messages with headings or tables | Linger is told what is missing. | No |
 | Reactions, edits and deletions | Ignored | No |
 
-- Telegram shows that Another Me is typing until it answers, for at most five minutes.
-- Images, files and voice messages need a Linger version that passes them on. With an older one, Another Me is told what is missing. An older version also sends files only up to 512 KB. For larger ones, you get a note to open Linger.
-- To get the words of a voice message, set up speech recognition in Linger. Without it, Another Me gets only the recording.
-- If this Computer was off, Another Me answers waiting messages when it is back. Telegram keeps them for 24 hours.
-- Each image of an album is a message of its own. If you reply to one message, Another Me does not see which one.
+- Telegram shows that Linger is typing until it answers, for at most five minutes.
+- Images, files and voice messages need a Linger version that passes them on. With an older one, Linger only learns what is missing. An older version also sends files only up to 512 KB. For larger ones, you get a note to open Linger.
+- To get the words of a voice message, set up speech recognition in Linger. Without it, Linger gets only the recording.
+- If this Computer was off, Linger answers waiting messages when it is back. Telegram keeps them for 24 hours.
+- Each image of an album is a message of its own. If you reply to one message, Linger does not see which one.
 - Links in replies have no preview, because Telegram would open them without asking you.
 
 ## Permissions and data
 
-- **Only the account that tapped Start can talk to Another Me.** The link has a random code that works once. The bot ignores everyone else and all groups.
+- **Only the account that tapped Start can talk to Linger.** The link has a random code that works once. The bot ignores everyone else and all groups.
 - Chats with bots are not end-to-end encrypted. Telegram can read them, as it can read all chats except secret chats.
 - Linger saves the token on this Computer. The plugin saves only which bot and which account are connected, and the language of its greeting. It does not store messages.
-- Your messages and files go to your Linger server and to the model that Another Me uses. Voice messages also go to the speech recognition you set up in Linger.
+- Your messages and files go to your Linger server and to the model that Linger uses. Voice messages also go to the speech recognition you set up in Linger.
 - The plugin connects only to `api.telegram.org`.
 
 ## If something goes wrong

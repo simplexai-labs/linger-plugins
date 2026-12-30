@@ -19,8 +19,8 @@ import {
   TOKEN,
 } from "./fake-telegram.mjs";
 
-const HELLO = "Connected. You can chat with Another Me here.";
-const HELLO_ZH = "已连接，你可以在这里和 Another Me 聊天。";
+const HELLO = "Connected. You can chat with Linger here.";
+const HELLO_ZH = "已连接，你可以在这里和 Linger 聊天。";
 
 test("pairs with the account that opens the link", async (t) => {
   const fake = await setup(t);

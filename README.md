@@ -18,8 +18,8 @@ Fork this one to run your own. GitHub Actions builds everything using the reposi
 | [DeepSeekHarness](plugins/agent-runtime/dsh/) | Runs DeepSeek Harness as an Agent runtime with your DeepSeek API key. |
 | [MiMoCode](plugins/agent-runtime/mimocode/) | Runs Xiaomi MiMoCode as an Agent runtime with your MiMo account or API key. |
 | [Obsidian](plugins/cli/obsidian/) | Searches, reads, creates and manages notes in your Obsidian vaults through the official Obsidian CLI. |
-| [Telegram](plugins/channel/telegram/) | Connects Another Me to your own Telegram bot. Paste the bot's token, scan one QR code and chat. |
-| [WhatsApp](plugins/channel/whatsapp/) | Gives Another Me its own WhatsApp number. Link it with a QR code and chat from your own account. |
+| [Telegram](plugins/channel/telegram/) | Connects Linger to your own Telegram bot. Paste the bot's token, scan one QR code and chat. |
+| [WhatsApp](plugins/channel/whatsapp/) | Gives Linger its own WhatsApp number. Link it with a QR code and chat from your own account. |
 
 ## Try your first plugin
 

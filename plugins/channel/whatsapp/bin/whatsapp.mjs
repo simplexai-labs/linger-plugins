@@ -41,18 +41,18 @@ const DOWNLOAD_ATTEMPTS = 3;
 
 const SCAN = notice(
   "info",
-  "Step 1 of 2: in WhatsApp on Another Me's separate number, open Linked devices, tap Link a device and scan this code. Do not scan it with your own number.",
-  "第 1 步，共 2 步：在 Another Me 专用号码的 WhatsApp 中，打开“已关联的设备”，点按“关联设备”，然后扫描此二维码。不要用你自己的号码扫码。",
+  "Step 1 of 2: in WhatsApp on Linger's separate number, open Linked devices, tap Link a device and scan this code. Do not scan it with your own number.",
+  "第 1 步，共 2 步：在 Linger 专用号码的 WhatsApp 中，打开“已关联的设备”，点按“关联设备”，然后扫描此二维码。不要用你自己的号码扫码。",
 );
 const LINKED = notice(
   "info",
-  "Linked. This is Another Me's number:",
-  "关联成功。这是 Another Me 的号码：",
+  "Linked. This is Linger's number:",
+  "关联成功。这是 Linger 的号码：",
 );
 const OWN_NUMBER = notice(
   "info",
-  "Step 2 of 2: enter the WhatsApp number you use yourself. Another Me will answer only that number.",
-  "第 2 步，共 2 步：填写你自己平时用的 WhatsApp 号码。Another Me 只会回复你填写的号码。",
+  "Step 2 of 2: enter the WhatsApp number you use yourself. Linger will answer only that number.",
+  "第 2 步，共 2 步：填写你自己平时用的 WhatsApp 号码。Linger 只会回复你填写的号码。",
 );
 const ASK_NUMBER = {
   type: "input",
@@ -71,12 +71,12 @@ const UNKNOWN_NUMBER = notice(
 );
 const LINKED_NUMBER = notice(
   "error",
-  "This is the number you just linked for Another Me. Enter your own number. If you linked your own number by mistake, close this window, log out Linger under Linked devices in WhatsApp and start again.",
-  "这是你刚刚为 Another Me 关联的号码。请输入你自己的号码。如果你误关联了自己的号码，请关闭此窗口，在 WhatsApp 的“已关联的设备”中退出 Linger，然后重新开始。",
+  "This is the number you just linked for Linger. Enter your own number. If you linked your own number by mistake, close this window, log out Linger under Linked devices in WhatsApp and start again.",
+  "这是你刚刚为 Linger 关联的号码。请输入你自己的号码。如果你误关联了自己的号码，请关闭此窗口，在 WhatsApp 的“已关联的设备”中退出 Linger，然后重新开始。",
 );
 const GREETING = {
-  en: "Connected. You can chat with Another Me here.",
-  zh: "已连接，你可以在这里和 Another Me 聊天。",
+  en: "Connected. You can chat with Linger here.",
+  zh: "已连接，你可以在这里和 Linger 聊天。",
 };
 const CONNECTING = notice(
   "info",

@@ -3,7 +3,7 @@
   "name": "Telegram",
   "manifest_version": 1,
   "plugin_version": "1.0.0",
-  "description": "Chat with Another Me in Telegram through your own bot. Paste the bot's token, scan one QR code and tap Start.",
+  "description": "Chat with Linger in Telegram through your own bot. Paste the bot's token, scan one QR code and tap Start.",
   "platforms": ["macos", "linux"],
   "requirements": ["node"],
   "docs_url": "https://t.me/BotFather",

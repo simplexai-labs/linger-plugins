@@ -32,8 +32,8 @@ const PAIRING_LINK = /^\/start linger_[\w-]{22}$/;
 
 const SCAN = notice(
   "info",
-  "Scan this code with your phone, or open the link on this computer. Then tap Start in Telegram. Another Me will answer only the account that taps Start. Your bot:",
-  "用手机扫描此二维码，或在这台电脑上打开链接，然后在 Telegram 中点按“开始”。Another Me 只会回复点按“开始”的那个账号。你的机器人：",
+  "Scan this code with your phone, or open the link on this computer. Then tap Start in Telegram. Linger will answer only the account that taps Start. Your bot:",
+  "用手机扫描此二维码，或在这台电脑上打开链接，然后在 Telegram 中点按“开始”。Linger 只会回复点按“开始”的那个账号。你的机器人：",
 );
 const BAD_TOKEN = notice(
   "error",
@@ -51,8 +51,8 @@ const OFFLINE = notice(
   "这台电脑无法连接 Telegram。请检查网络或代理，Linger 会继续重试。",
 );
 const GREETING = {
-  en: "Connected. You can chat with Another Me here.",
-  zh: "已连接，你可以在这里和 Another Me 聊天。",
+  en: "Connected. You can chat with Linger here.",
+  zh: "已连接，你可以在这里和 Linger 聊天。",
 };
 
 // The kinds of message with a file: what Another Me is told when the file is
