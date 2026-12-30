@@ -2,7 +2,7 @@
   "id": "telegram",
   "name": "Telegram",
   "manifest_version": 1,
-  "plugin_version": "1.0.0",
+  "plugin_version": "1.0.1",
   "description": "Chat with Linger in Telegram through your own bot. Paste the bot's token, scan one QR code and tap Start.",
   "platforms": ["macos", "linux"],
   "requirements": ["node"],

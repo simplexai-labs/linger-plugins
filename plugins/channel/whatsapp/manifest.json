@@ -2,7 +2,7 @@
   "id": "whatsapp",
   "name": "WhatsApp",
   "manifest_version": 1,
-  "plugin_version": "1.0.0",
+  "plugin_version": "1.0.1",
   "description": "Give Linger its own WhatsApp number. Link it with a QR code and chat from your own account.",
   "platforms": ["macos", "linux"],
   "requirements": ["node"],
