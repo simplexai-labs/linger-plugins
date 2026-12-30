@@ -20,10 +20,7 @@ try {
 // after 250 ms, which is too short far away from Telegram's servers.
 net.setDefaultAutoSelectFamilyAttemptTimeout(10_000);
 
-const channel = createChannel(
-  process.env.LINGER_CHANNEL_HOME,
-  process.env.TELEGRAM_BOT_TOKEN,
-);
+const channel = createChannel(process.env.LINGER_CHANNEL_HOME);
 
 // Calls overlap: Linger sends a reply while channel/receive waits for messages.
 createInterface({ input: process.stdin })

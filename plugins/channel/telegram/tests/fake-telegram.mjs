@@ -113,11 +113,8 @@ export async function setup(t) {
   return fake;
 }
 
-export function open(
-  fake,
-  { token = TOKEN, home = fake.home, api = fake.api } = {},
-) {
-  const channel = createChannel(home, token, { api });
+export function open(fake, { home = fake.home, api = fake.api } = {}) {
+  const channel = createChannel(home, { api });
   return Object.fromEntries(
     Object.entries(channel).map(([name, run]) => [
       name.slice("channel/".length),
@@ -130,8 +127,13 @@ export function linkOf({ challenge }) {
   return challenge.components.find(({ type }) => type === "link").value;
 }
 
+// Enters the token and returns what the owner sees next.
+export function enter(channel, token = TOKEN, params = {}) {
+  return channel.pair({ ...params, verify_code: token });
+}
+
 export async function connect(fake, channel, params) {
-  const link = linkOf(await channel.pair(params));
+  const link = linkOf(await enter(channel, TOKEN, params));
   fake.push(OWNER, {
     text: `/start ${new URL(link).searchParams.get("start")}`,
   });

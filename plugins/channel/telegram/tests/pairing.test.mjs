@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
-import { readFileSync, statSync } from "node:fs";
+import { statSync } from "node:fs";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { test } from "node:test";
@@ -9,6 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import {
   closedPort,
   connect,
+  enter,
   linkOf,
   newHome,
   open,
@@ -26,7 +27,12 @@ test("pairs with the account that opens the link", async (t) => {
   const fake = await setup(t);
   const channel = open(fake);
   fake.push(STRANGER, { text: "/start" });
-  const view = await channel.pair();
+  const [step, input] = (await channel.pair()).challenge.components;
+  assert.match(step.label, /@BotFather/);
+  assert.equal(input.type, "input");
+  assert.equal(input.secret, true);
+  assert.equal(fake.calls.length, 0);
+  const view = await enter(channel, ` ${TOKEN}\n`);
   assert.equal(view.state, "waiting");
   const link = linkOf(view);
   assert.match(
@@ -53,9 +59,6 @@ test("pairs with the account that opens the link", async (t) => {
   });
   assert.deepEqual(await channel.pair(), result);
   assert.equal(statSync(join(fake.home, "owner.json")).mode & 0o777, 0o600);
-  assert.ok(
-    !readFileSync(join(fake.home, "owner.json"), "utf8").includes(TOKEN),
-  );
 
   const message = await channel.receive({ cursor: result.cursor });
   assert.equal(message.text, "First question");
@@ -86,7 +89,7 @@ test("greets in the language of Linger", async (t) => {
 test("names an account without a username", async (t) => {
   const fake = await setup(t);
   const channel = open(fake);
-  const start = new URL(linkOf(await channel.pair())).searchParams.get("start");
+  const start = new URL(linkOf(await enter(channel))).searchParams.get("start");
   const from = {
     id: 9,
     first_name: "\u{1f600}".repeat(64),
@@ -100,20 +103,28 @@ test("names an account without a username", async (t) => {
 
 test("explains what stops a pairing", async (t) => {
   const fake = await setup(t);
-  const firstLabel = async (channel) =>
-    (await channel.pair()).challenge.components[0].label;
-  assert.match(await firstLabel(open(fake, { token: "copied text" })), /token/);
+  const labelOf = (view) => view.challenge.components[0].label;
+  const firstLabel = async (channel) => labelOf(await channel.pair());
+  // The owner can correct each of these in the same window.
+  const refused = async (channel, token, reason) => {
+    const view = await enter(channel, token);
+    assert.match(labelOf(view), reason);
+    assert.equal(view.challenge.components[1].type, "input");
+  };
+  const channel = open(fake);
+  await refused(channel, "copied text", /does not accept/);
   assert.equal(fake.calls.length, 0);
-  assert.match(await firstLabel(open(fake, { token: "1:wrong" })), /token/);
+  await refused(channel, "1:wrong", /does not accept/);
   const offline = open(fake, { api: await closedPort() });
+  assert.match(labelOf(await enter(offline)), /cannot reach/);
+  // It keeps the token and tries again by itself.
   assert.match(await firstLabel(offline), /cannot reach/);
 
   fake.webhook = "https://example.org/hook";
-  const channel = open(fake);
-  assert.match(await firstLabel(channel), /already uses this bot/);
+  await refused(channel, TOKEN, /already uses this bot/);
   assert.equal(fake.sent("deleteWebhook").length, 0);
   fake.webhook = "";
-  assert.equal(await firstLabel(channel), undefined);
+  assert.equal(labelOf(await enter(channel)), undefined);
   fake.answers.getUpdates = Array(3).fill({ error_code: 409 });
   assert.equal(await firstLabel(channel), undefined);
   assert.equal(await firstLabel(channel), undefined);
@@ -128,7 +139,7 @@ test("leaves the bot to a new pairing", async (t) => {
   await delay(50);
   const home = newHome(t);
   const next = open(fake, { home });
-  const start = new URL(linkOf(await next.pair())).searchParams.get("start");
+  const start = new URL(linkOf(await enter(next))).searchParams.get("start");
   const looking = next.pair();
   // The new pairing ends the request of the old one.
   assert.equal((await waiting).state, "idle");
@@ -164,7 +175,6 @@ test("speaks JSON-RPC and never shows the token", async (t) => {
     env: {
       PATH: process.env.PATH,
       LINGER_CHANNEL_HOME: home,
-      TELEGRAM_BOT_TOKEN: TOKEN,
       NODE_OPTIONS: `--import=data:text/javascript,${encodeURIComponent(redirect)}`,
     },
   });
@@ -185,7 +195,7 @@ test("speaks JSON-RPC and never shows the token", async (t) => {
     );
     return new Promise((resolve) => waiting.set(id, resolve));
   };
-  const { result } = await call("channel/pair");
+  const { result } = await call("channel/pair", { verify_code: TOKEN });
   const start = new URL(linkOf(result)).searchParams.get("start");
   fake.push(OWNER, { text: `/start ${start}` });
   const { cursor } = (await call("channel/pair")).result;

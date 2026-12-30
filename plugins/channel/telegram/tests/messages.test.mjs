@@ -1,10 +1,13 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
   closedPort,
   connect,
+  enter,
   newHome,
   open,
   OWNER,
@@ -61,7 +64,7 @@ test("gives a slow network time, but answers before Linger stops waiting", async
   const channel = open(fake);
   const timeout = t.mock.method(AbortSignal, "timeout");
   const limits = () => timeout.mock.calls.map((call) => call.arguments[0]);
-  const pairing = channel.pair();
+  const pairing = enter(channel);
   // Both start at once, so together they take no longer than one.
   assert.deepEqual(limits(), [15_000, 15_000]);
   await pairing;
@@ -107,8 +110,10 @@ test("reports an outage and a lost bot", async (t) => {
   fake.answers.getUpdates = [{ error_code: 401 }];
   assert.equal((await channel.receive({ cursor })).state, "failed");
 
-  // A token of another bot, or a session without an owner.
-  const other = open(fake, { token: "999:other" });
+  // A login of version 1.0.0 has no token, and a new session no owner.
+  const old = newHome(t);
+  writeFileSync(join(old, "owner.json"), '{"bot":"100200","id":7001}');
+  const other = open(fake, { home: old });
   assert.equal((await other.receive({ cursor })).state, "failed");
   assert.equal((await other.send({ text: "Hi" })).state, "rejected");
   const nobody = open(fake, { home: newHome(t) });

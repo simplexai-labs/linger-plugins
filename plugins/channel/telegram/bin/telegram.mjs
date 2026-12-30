@@ -30,15 +30,26 @@ const CONFLICTS_TO_REPORT = 3;
 
 const PAIRING_LINK = /^\/start linger_[\w-]{22}$/;
 
+const CREATE_BOT = notice(
+  "info",
+  "Step 1 of 2: in Telegram, open @BotFather, send /newbot and follow its steps. Then paste the token of your new bot here.",
+  "第 1 步，共 2 步：在 Telegram 中打开 @BotFather，发送 /newbot 并按提示操作，然后把新机器人的令牌粘贴到这里。",
+);
+const ASK_TOKEN = {
+  type: "input",
+  secret: true,
+  label: "Bot token, such as 123456789:AAE…",
+  translations: { zh: "机器人令牌，例如 123456789:AAE…" },
+};
 const SCAN = notice(
   "info",
-  "Scan this code with your phone, or open the link on this computer. Then tap Start in Telegram. Linger will answer only the account that taps Start. Your bot:",
-  "用手机扫描此二维码，或在这台电脑上打开链接，然后在 Telegram 中点按“开始”。Linger 只会回复点按“开始”的那个账号。你的机器人：",
+  "Step 2 of 2: scan this code with your phone, or open the link on this computer. Then tap Start in Telegram. Linger will answer only the account that taps Start. Your bot:",
+  "第 2 步，共 2 步：用手机扫描此二维码，或在这台电脑上打开链接，然后在 Telegram 中点按“开始”。Linger 只会回复点按“开始”的那个账号。你的机器人：",
 );
 const BAD_TOKEN = notice(
   "error",
-  "Telegram does not accept this bot token. Copy it again from @BotFather and save it in the plugin's settings.",
-  "Telegram 不接受这个机器人令牌。请从 @BotFather 重新复制，并保存到插件设置中。",
+  "Telegram does not accept this bot token. Copy it again from @BotFather.",
+  "Telegram 不接受这个机器人令牌。请从 @BotFather 重新复制。",
 );
 const IN_USE = notice(
   "error",
@@ -172,16 +183,12 @@ function save(file, data) {
   renameSync(`${file}.tmp`, file);
 }
 
-export function createChannel(
-  home,
-  token = "",
-  { api = "https://api.telegram.org" } = {},
-) {
+export function createChannel(home, { api = "https://api.telegram.org" } = {}) {
   const ownerFile = join(home, "owner.json");
   const code = `linger_${randomBytes(16).toString("base64url")}`;
-  const [botId] = token.split(":");
 
   let owner = load(ownerFile);
+  let token = owner?.token;
   let bot;
   let paired;
   let conflicts = 0;
@@ -224,8 +231,15 @@ export function createChannel(
     ];
   }
 
+  function askToken(reason) {
+    token = undefined;
+    bot = undefined;
+    return [reason, ASK_TOKEN];
+  }
+
   async function pairingView(language) {
-    if (!/^\d+:[\w-]+$/.test(token)) return [BAD_TOKEN];
+    if (!token) return askToken(CREATE_BOT);
+    if (!/^\d+:[\w-]+$/.test(token)) return askToken(BAD_TOKEN);
     try {
       if (!bot) {
         // Together, because one after the other can take too long for a call.
@@ -234,7 +248,7 @@ export function createChannel(
           call("getWebhookInfo", {}),
         ]);
         // Reading messages would need the webhook of the other service removed.
-        if (webhook.url) return [IN_USE];
+        if (webhook.url) return askToken(IN_USE);
         bot = me;
         return linkView();
       }
@@ -248,7 +262,7 @@ export function createChannel(
       );
       if (start) accept(start, language);
     } catch (error) {
-      if (error.code === 401 || error.code === 404) return [BAD_TOKEN];
+      if (error.code === 401 || error.code === 404) return askToken(BAD_TOKEN);
       if (error.code !== 409) return [OFFLINE];
       conflicts += 1;
       if (conflicts >= CONFLICTS_TO_REPORT) return [IN_USE, ...linkView()];
@@ -257,7 +271,7 @@ export function createChannel(
   }
 
   function accept({ update_id, message: { from } }, language) {
-    owner = { bot: botId, id: from.id, peer: peerOf(from), language };
+    owner = { token, id: from.id, peer: peerOf(from), language };
     save(ownerFile, owner);
     paired = {
       state: "paired",
@@ -268,14 +282,15 @@ export function createChannel(
     void greet();
   }
 
-  async function pair({ language }) {
+  async function pair({ verify_code, language }) {
+    if (verify_code) token = verify_code.trim();
     const components = paired ? [] : await pairingView(language);
     if (paired) return paired;
     return { state: "waiting", challenge: { type: "view", components } };
   }
 
-  // Another token can belong to another bot, which the owner has not started.
-  const connected = () => owner !== undefined && owner.bot === botId;
+  // Up to version 1.0.0, Linger kept the token in the plugin's settings.
+  const connected = () => owner?.token !== undefined;
 
   const quiet = (cursor) => ({
     state: Date.now() - answeredAt > OUTAGE_MS ? "failed" : "idle",
@@ -329,7 +344,7 @@ export function createChannel(
             return {
               state: "message",
               peer: owner.peer,
-              external_id: `${botId}:${message.message_id}`,
+              external_id: `${token.split(":")[0]}:${message.message_id}`,
               cursor: String(update_id + 1),
               ...complete,
             };
