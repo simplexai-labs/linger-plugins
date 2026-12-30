@@ -124,11 +124,11 @@ test("needs one scan, then asks for the owner's number", async (t) => {
 
   assert.match((await view(channel))[0].label, /^Connecting/);
   fake.update({ qr: "code-1" });
-  const [qr, scan] = await view(channel);
+  const [scan, qr] = await view(channel);
   assert.deepEqual(qr, { type: "qr", value: "code-1" });
   assert.match(scan.label, /Linked devices/);
   fake.update({ qr: "code-2" });
-  assert.equal((await view(channel))[0].value, "code-2");
+  assert.equal((await view(channel))[1].value, "code-2");
 
   // WhatsApp names the account, then asks for a new connection.
   fake.sockets[0].config.auth.creds.me = ME;
@@ -138,7 +138,8 @@ test("needs one scan, then asks for the owner's number", async (t) => {
   assert.match(intro.label, /number you use yourself/);
   assert.equal(input.type, "input");
   for (const wrong of ["13800138000", "+0 123", "+1 555", "hello"]) {
-    const [problem, again] = await view(channel, wrong);
+    const [same, problem, again] = await view(channel, wrong);
+    assert.deepEqual(same, linked);
     assert.match(problem.label, /country code/);
     assert.deepEqual(again, input);
   }
@@ -187,10 +188,14 @@ test("asks again for a number that cannot be the owner's", async (t) => {
   let channel = fake.start();
   await pair(channel);
   fake.link();
-  const [linked, input] = await view(channel, "+1 555 123 4567");
-  assert.match(linked.label, /number you just linked/);
+  const [linked, same, choice] = await view(channel, "+1 555 123 4567");
+  assert.equal(linked.value, "+15551234567");
+  assert.match(same.label, /number you just linked/);
+  assert.equal(choice.type, "confirm");
+  const [, intro, input] = await view(channel, choice.options[1].value);
+  assert.match(intro.label, /number you use yourself/);
   assert.equal(input.type, "input");
-  const [unknown] = await view(channel, "0044 20 7946 0000");
+  const [, unknown] = await view(channel, "0044 20 7946 0000");
   assert.match(unknown.label, /not on WhatsApp/);
   assert.equal(fake.sent.length, 0);
 
@@ -200,10 +205,35 @@ test("asks again for a number that cannot be the owner's", async (t) => {
   await pair(channel, "\uff0b15557654321");
   fake.update({ connection: "open" });
   assert.equal((await pair(channel)).peer, PEER);
-  for (const part of [linked, input, unknown]) {
+  for (const part of [same, ...choice.options, input, unknown]) {
     assert.ok(part.translations.zh);
     assert.ok([...part.label].length <= 256, part.label);
   }
+});
+
+test("signs out an account linked by mistake and shows a new code", async (t) => {
+  const fake = setup(t);
+  const channel = fake.start();
+  const scanAgain = async () =>
+    (await view(channel, "+15551234567"))[2].options[0].value;
+  await pair(channel);
+  fake.link();
+  fake.sockets[0].logout = async () => {
+    throw new Error("Connection Closed");
+  };
+  const answer = await scanAgain();
+  await assert.rejects(pair(channel, answer));
+  assert.equal(fake.sockets.length, 1);
+
+  fake.sockets[0].logout = async () => setImmediate(() => fake.close(401));
+  assert.match((await view(channel, answer))[0].label, /^Connecting/);
+  assert.equal(fake.sockets.length, 2);
+  assert.equal(fake.sockets[1].config.auth.creds.me, undefined);
+  fake.update({ qr: "code-2" });
+  assert.equal((await view(channel))[1].value, "code-2");
+  fake.link();
+  assert.equal((await pair(channel, PEER)).state, "paired");
+  assert.ok(existsSync(join(fake.home, "session", "creds.json")));
 });
 
 test("tries again when the connection drops while pairing", async (t) => {

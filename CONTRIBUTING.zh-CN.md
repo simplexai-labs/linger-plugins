@@ -102,7 +102,8 @@ CLI 插件是一个技能，告诉 Agent 该运行哪些命令。从 [CLI 模板
 
 - `peer`、`external_id` 和 `cursor` 必须是字符串，即使服务商返回的是数字。
 - 每次调用要在 18 秒内返回。没有新消息时返回 `{"state":"idle"}`，如果跳过了内容，请带上新的 `cursor`。
-- `allowed_env` 的值（例如机器人令牌）以环境变量传入。两次调用之间程序可能会停止，状态请保存在 `LINGER_CHANNEL_HOME` 目录。
+- 连接时需要用户填写的内容（例如机器人令牌），请在 `channel/pair` 中用 `input` 组件询问，不要放在 `allowed_env`。下一次调用的 `verify_code` 就是用户填的内容，可参考 [Telegram](plugins/channel/telegram/)。
+- 两次调用之间程序可能会停止，状态请保存在 `LINGER_CHANNEL_HOME` 目录。
 - `channel/pair` 可能带有 `language`，例如 `en` 或 `zh-CN`。插件自己向服务商发送的文字（例如问候）请使用这个语言。
   旧版 Linger 不会发送它。
 - 不能打包 `node_modules`，请把 npm 依赖合并进 `bin/` 下的文件。

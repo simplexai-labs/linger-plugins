@@ -1,13 +1,18 @@
 import assert from "node:assert/strict";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 
 import {
   closedPort,
+  connect,
+  enter,
   newHome,
   open,
   OWNER,
   paired,
+  setup,
   STRANGER,
 } from "./fake-telegram.mjs";
 
@@ -54,6 +59,26 @@ test("waits for messages after a quick first answer", async (t) => {
   );
 });
 
+test("gives a slow network time, but answers before Linger stops waiting", async (t) => {
+  const fake = await setup(t);
+  const channel = open(fake);
+  const timeout = t.mock.method(AbortSignal, "timeout");
+  const limits = () => timeout.mock.calls.map((call) => call.arguments[0]);
+  const pairing = enter(channel);
+  // Both start at once, so together they take no longer than one.
+  assert.deepEqual(limits(), [15_000, 15_000]);
+  await pairing;
+  const { peer, cursor } = await connect(fake, channel);
+  await delay(20);
+  timeout.mock.resetCalls();
+  await channel.receive({ peer, cursor });
+  const waiting = channel.receive({ peer, cursor });
+  assert.equal(limits().length, 2);
+  for (const ms of limits()) assert.ok(ms > 14_000 && ms <= 15_000, `${ms} ms`);
+  fake.push(OWNER, { text: "Done" });
+  await waiting;
+});
+
 test("says hello again when the owner taps Start again", async (t) => {
   const { fake, receive } = await paired(t);
   fake.push(OWNER, { text: "/start" });
@@ -85,8 +110,10 @@ test("reports an outage and a lost bot", async (t) => {
   fake.answers.getUpdates = [{ error_code: 401 }];
   assert.equal((await channel.receive({ cursor })).state, "failed");
 
-  // A token of another bot, or a session without an owner.
-  const other = open(fake, { token: "999:other" });
+  // A login of version 1.0.0 has no token, and a new session no owner.
+  const old = newHome(t);
+  writeFileSync(join(old, "owner.json"), '{"bot":"100200","id":7001}');
+  const other = open(fake, { home: old });
   assert.equal((await other.receive({ cursor })).state, "failed");
   assert.equal((await other.send({ text: "Hi" })).state, "rejected");
   const nobody = open(fake, { home: newHome(t) });

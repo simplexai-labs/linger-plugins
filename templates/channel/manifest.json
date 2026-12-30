@@ -15,8 +15,5 @@
       "command": "channel.mjs",
       "capabilities": ["text"]
     }
-  ],
-  "allowed_env": [
-    { "key": "SAMPLE_BOT_TOKEN", "label": "Bot token", "secret": true, "required": true }
   ]
 }
