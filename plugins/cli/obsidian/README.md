@@ -26,7 +26,7 @@ Work with your local [Obsidian](https://obsidian.md/) vaults from Linger Agents 
 
 - The plugin ships only a manifest, an icon and an Agent Skill (`obsidian-cli`). It bundles no executable binaries and downloads no npm packages.
 - When you ask an Agent to work with Obsidian, the Agent runs local `obsidian` commands on your Computer as your user against the running Obsidian desktop app.
-- The skill instructs Agents to pass note text and queries literally (single-quoted, never double-quoted in Bash/zsh), always pass an explicit `file=` or `path=` when modifying, deleting or publishing notes, and ask for explicit confirmation before running high-risk commands (`eval`, `dev:cdp`, `command`, `plugin:*`, `theme:*`, `publish:*`, `sync:*`, `overwrite`, or `delete ... permanent`).
+- The skill instructs Agents to pass note text and queries literally (single-quoted, never double-quoted in Bash/zsh), always pass an explicit `file=` or `path=` when modifying, restoring, renaming, moving, deleting or publishing notes, and ask for explicit confirmation before running high-risk commands (`eval`, `dev:cdp`, `command`, `plugin:*`, `plugins:restrict`, `theme:*`, `publish:*`, `sync`, `sync:*`, `history:restore`, `overwrite`, or `delete ... permanent`).
 - The plugin itself does not make network requests or send vault data to any third-party service. Note contents that an Agent reads become part of your Linger conversation and are processed by the AI model configured for that Agent.
 - No credentials or API keys are stored by this plugin.
 
